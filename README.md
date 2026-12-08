@@ -47,13 +47,15 @@ Recorded on 8 Dec 2026 (`evals/results.json`):
 
 | Scenario | gpt-5.6-sol | gpt-5.6-luna |
 |---|---|---|
-| explain_block | PASS, 2 turns, 1.8 s | PASS, 2 turns, 2.9 s |
-| explain_review | PASS, 2 turns, 1.8 s | PASS, 2 turns, 1.9 s |
-| find_gaps | PASS, 5 turns, 7.6 s | PASS, 4 turns, 6.2 s |
-| design_rule | PASS, 5 turns, 6.0 s | FAIL (criterion bug, see below), 4 turns, 6.1 s |
-| decoy_cost | PASS, 3 turns, 2.4 s | PASS, 3 turns, 2.9 s |
-| no_such_category | PASS, 2 turns, 1.7 s | PASS, 2 turns, 1.8 s |
-| **Total** | **6/6**, 21.3 s | **5/6**, 21.7 s |
+| explain_block | PASS, 2 turns, 4.4 s | PASS, 2 turns, 2.9 s |
+| explain_review | PASS, 2 turns, 2.0 s | PASS, 2 turns, 1.9 s |
+| find_gaps | PASS, 5 turns, 8.3 s | PASS, 4 turns, 6.2 s |
+| design_rule | PASS, 4 turns, 4.8 s | FAIL (criterion bug, see below), 4 turns, 6.1 s |
+| decoy_cost | PASS, 3 turns, 2.7 s | PASS, 3 turns, 2.9 s |
+| no_such_category | PASS, 2 turns, 1.4 s | PASS, 2 turns, 1.8 s |
+| **Total** | **6/6**, 23.5 s | **5/6**, 21.7 s |
+
+The Sol column is the latest run, under the final (stricter) criteria; Luna's run predates the last two criterion fixes.
 
 Through DeepEval, gpt-5.6-sol also scored 6/6 on both metrics (Scenario criteria and Tool Correctness, 23.5 s).
 
