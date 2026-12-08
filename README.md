@@ -41,3 +41,10 @@ npm run eval -- --model gpt-5.6-luna    # the smaller-model comparison
 ```
 
 Results are recorded per model in `evals/results.json`.
+
+The same Scenarios also run through DeepEval (Vitest under its CLI), scored by our criteria and DeepEval's Tool Correctness metric; neither uses an LLM judge:
+
+```bash
+npm run eval:deepeval:smoke   # free: scripted model, proves the wiring
+npm run eval:deepeval         # real model (OPENAI_MODEL), costs tokens
+```

@@ -98,6 +98,16 @@ The last row is why the delta matters: on its own the copy looks perfect.
 
 Every Scenario also requires an answer within the turn cap and that every number in it comes from a tool output: the value, its percentage, or the sum or difference of two sibling fields (a recall change), rounded to the decimals written. Integers up to 12 are exempt. A free test checks each Scenario passes on a correct trace built from the real tools and fails on a wrong one.
 
+### DeepEval
+The same Scenarios also run through [DeepEval](https://deepeval.com) for TypeScript (`npm run eval:deepeval`, Vitest under the DeepEval CLI). `evals/deepeval.ts` turns each run into an `LLMTestCase` (input, answer, every tool called with its arguments and output, the expected tools) and scores two metrics, both deterministic, so no judge model and no extra tokens:
+
+| Metric | Source | Passes when |
+|---|---|---|
+| Scenario criteria | ours, a DeepEval `BaseMetric` wrapping `scenario.checks` | every criterion of that Scenario passes; the reason lists any that failed |
+| Tool Correctness | DeepEval built-in `ToolCorrectnessMetric` | every expected tool was called (extra calls allowed, order ignored) |
+
+`npm run eval:deepeval:smoke` drives the same CLI path with the SDK `ScriptedModel`, for free; changing its answer to a wrong one makes it exit 1 with the failed criteria as the reason. `npm run eval` stays the quick runner that records `evals/results.json`.
+
 ## Invariants and how they are enforced
 1. Read-only: `CURRENT_RULES` is deep-frozen; loaded rows and the row array are frozen. A test checks that mutation throws.
 2. Compact tool outputs: every tool returns aggregates or one Transaction. Rule names are cut to 80 characters and `in` lists may not repeat values, so echoed inputs stay small. A self-contained test calls every tool, every grouping and worst-case inputs (a 5,000-character name), and asserts each output is at most 2,048 bytes (largest measured: 1,768).
@@ -140,3 +150,8 @@ Errors: Rule and filter problems come back from `validateRule` as data. Malforme
 - **C5, lockfile regenerated from scratch:** installing the UI packages left npm's lockfile without `@opentelemetry/api`, a required dependency of the SDK's optional MCP client, and every test that imported the SDK failed. A clean `npm install` restored it with the same top-level versions; C7's fresh-clone test covers this.
 - **C6, server-down errors shown in the chat:** the UI adapter turns a failed fetch into the same red error box as an agent error instead of throwing to assistant-ui, so the user always sees what happened. A user-pressed stop still aborts normally.
 - **C6, a criterion bug caught by the first live run:** `no_such_category` failed although the answer was honest ("Pharmacy purchases aren’t available in this dataset", then the 7 real categories). The check missed the curly apostrophe and "not available" wording. Fixed, and that exact answer is now a test. Lesson recorded: read a failing answer before touching the prompt.
+- **C6, DeepEval added (Adnan's request) with deterministic metrics only:** an LLM judge (G-Eval, answer relevancy) would add cost and a second source of non-determinism to a 6/6 bar; our criteria already check correctness against tool outputs. A judge metric can be added later as `flaky` (scored, never failing).
+- **C6, npm `overrides` for DeepEval's peer range:** DeepEval 0.9.26 declares an optional peer `@openai/agents` `>=0.17 <0.18`; we run 0.23.1, so `npm install` refused. The override (scoped to DeepEval) accepts our version; we do not use DeepEval's Agents SDK tracing integration, the only code that would care. Downgrading the SDK or `legacy-peer-deps` for everything were the alternatives.
+- **C6, DeepEval telemetry off:** it sends usage events to PostHog by default; the npm scripts set `DEEPEVAL_TELEMETRY_OPT_OUT=1`. Its local cache (`.deepeval/`) is git-ignored.
+- **C6, Vitest as a second runner, for DeepEval only:** its `toPass` matcher and CLI need Vitest; `vitest.config.ts` limits Vitest to `evals/*.test.ts`, and the main suite stays on `node:test`.
+- **C6, `traceScenario` shared:** both eval runners trace a Scenario the same way; only the scoring and reporting differ.

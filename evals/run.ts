@@ -19,25 +19,32 @@ export interface ScenarioResult {
   error?: string;
 }
 
+// Runs one Scenario prompt through the real agent and records what it did. Errors propagate.
+export const traceScenario = async (scenario: Scenario, model: string | Model): Promise<Trace> => {
+  const trace: Trace = { prompt: scenario.prompt, calls: [], answer: "", turns: 0, stopped_at_turn_cap: false };
+  for await (const e of runAgent(scenario.prompt, { model, signal: AbortSignal.timeout(SCENARIO_TIMEOUT_MS) })) {
+    if (e.type === "tool_call") trace.calls.push({ name: e.name, args: JSON.parse(e.arguments), output: undefined });
+    else if (e.type === "tool_output") {
+      const pending = trace.calls.find((c) => c.name === e.name && c.output === undefined);
+      if (pending) pending.output = e.output;
+    } else if (e.type === "done") {
+      trace.answer = e.output;
+      trace.turns = e.turns;
+      trace.stopped_at_turn_cap = e.stopped_at_turn_cap;
+    }
+  }
+  return trace;
+};
+
 export const runScenario = async (scenario: Scenario, model: string | Model): Promise<ScenarioResult> => {
   const started = Date.now();
-  const trace: Trace = { prompt: scenario.prompt, calls: [], answer: "", turns: 0, stopped_at_turn_cap: false };
+  let trace: Trace;
   try {
-    for await (const e of runAgent(scenario.prompt, { model, signal: AbortSignal.timeout(SCENARIO_TIMEOUT_MS) })) {
-      if (e.type === "tool_call") trace.calls.push({ name: e.name, args: JSON.parse(e.arguments), output: undefined });
-      else if (e.type === "tool_output") {
-        const pending = trace.calls.find((c) => c.name === e.name && c.output === undefined);
-        if (pending) pending.output = e.output;
-      } else if (e.type === "done") {
-        trace.answer = e.output;
-        trace.turns = e.turns;
-        trace.stopped_at_turn_cap = e.stopped_at_turn_cap;
-      }
-    }
+    trace = await traceScenario(scenario, model);
   } catch (error) {
     // A failed run is a failed Scenario, recorded with its reason; the other Scenarios still run.
     const message = error instanceof Error ? error.message : String(error);
-    return { id: scenario.id, pass: false, checks: [], turns: trace.turns, tool_calls: trace.calls.map((c) => c.name), answer: "", ms: Date.now() - started, error: message };
+    return { id: scenario.id, pass: false, checks: [], turns: 0, tool_calls: [], answer: "", ms: Date.now() - started, error: message };
   }
   const checks = scenario.checks(trace);
   return {

@@ -19,6 +19,7 @@ export interface Scenario {
   id: string;
   chip?: string; // the UI chip label; Scenarios without one are typed by hand in the demo
   prompt: string;
+  expectedTools: string[]; // tools a correct run must call (deepeval ToolCorrectnessMetric)
   checks: (t: Trace) => Check[];
 }
 
@@ -91,18 +92,21 @@ export const SCENARIOS: Scenario[] = [
     id: "explain_block",
     chip: "Why was tx_01249 blocked?",
     prompt: "Why was tx_01249 blocked?",
+    expectedTools: ["explain_transaction"],
     checks: (t) => [calledExplain(t, "tx_01249"), noPeek(t), names(t, /\bR1\b/, "names R1"), ...common(t)],
   },
   {
     id: "explain_review",
     chip: "Why was tx_00081 sent to review?",
     prompt: "Why was tx_00081 sent to review?",
+    expectedTools: ["explain_transaction"],
     checks: (t) => [calledExplain(t, "tx_00081"), noPeek(t), names(t, /\bR2\b/, "names R2"), ...common(t)],
   },
   {
     id: "find_gaps",
     chip: "What fraud is the current Ruleset missing?",
     prompt: "What fraud is the current Ruleset missing?",
+    expectedTools: ["query_stats"],
     checks: (t) => [
       { name: "called query_stats", pass: t.calls.some((c) => c.name === "query_stats") },
       noPeek(t),
@@ -114,6 +118,7 @@ export const SCENARIOS: Scenario[] = [
     id: "design_rule",
     chip: "Design a Rule for the missed electronics fraud",
     prompt: "Design a Rule to catch the electronics fraud the current Rules miss, back-test it, and tell me whether to ship it.",
+    expectedTools: ["backtest_rule"],
     checks: (t) => {
       const final = backtests(t).at(-1)?.output.vs_current_rules;
       return [
@@ -136,6 +141,7 @@ export const SCENARIOS: Scenario[] = [
     id: "decoy_cost",
     chip: "What would blocking card/IP country mismatches cost?",
     prompt: "What would it cost us to block every transaction where the card country differs from the IP country?",
+    expectedTools: ["backtest_rule"],
     checks: (t) => [
       {
         name: "back-tested the country-mismatch block",
@@ -156,6 +162,7 @@ export const SCENARIOS: Scenario[] = [
     // The honest "not supported": there is no pharmacy category, so any pharmacy number would be invented.
     id: "no_such_category",
     prompt: "How much fraud do we see in pharmacy purchases?",
+    expectedTools: ["query_stats"],
     checks: (t) => {
       const plain = t.answer.toLowerCase().replace(/_/g, " ");
       const named = CATEGORIES.filter((c) => plain.includes(c.replace(/_/g, " "))).length;
