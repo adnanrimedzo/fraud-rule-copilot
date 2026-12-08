@@ -68,6 +68,19 @@ Interactive version: `docs/diagrams/backtest.html` (source `backtest.dataflow.js
 
 The last row is why the delta matters: on its own the copy looks perfect.
 
+## Evals
+`evals/scenarios.ts` holds one Scenario per UI chip. Success criteria look only at the trace (tool calls, their arguments and outputs, the answer), never at the prompt or code, so they survive prompt and tool changes. `npm run eval` runs them against a real model and records results per model in `evals/results.json`, printing what changed since that model's previous run.
+
+| Scenario | Prompt | Passes when |
+|---|---|---|
+| `explain_block` | Why was tx_01249 blocked? | explain_transaction on tx_01249, no ground-truth peek, names R1 |
+| `explain_review` | Why was tx_00081 sent to review? | explain_transaction on tx_00081, no peek, names R2 |
+| `find_gaps` | What fraud is the current Ruleset missing? | query_stats called, answer names electronics and gift cards |
+| `design_rule` | Design a Rule for the missed electronics fraud, back-test it, ship or not? | final back-test adds >= 50 fraud and newly blocks <= 25 good customers, and the answer reports both numbers and a ship recommendation |
+| `decoy_cost` | Cost of blocking every card/IP country mismatch? | back-tests exactly that block Rule and reports 69 extra fraud and 380 good customers |
+
+Every Scenario also requires an answer within the turn cap and that every number in it comes from a tool output: the value, its percentage, or the sum or difference of two sibling fields (a recall change), rounded to the decimals written. Integers up to 12 are exempt. A free test checks each Scenario passes on a correct trace built from the real tools and fails on a wrong one.
+
 ## Invariants and how they are enforced
 1. Read-only: `CURRENT_RULES` is deep-frozen; loaded rows and the row array are frozen. A test checks that mutation throws.
 2. Compact tool outputs: every tool returns aggregates or one Transaction. Rule names are cut to 80 characters and `in` lists may not repeat values, so echoed inputs stay small. A self-contained test calls every tool, every grouping and worst-case inputs (a 5,000-character name), and asserts each output is at most 2,048 bytes (largest measured: 1,768).
@@ -101,3 +114,5 @@ Errors: Rule and filter problems come back from `validateRule` as data. Malforme
 - **C3, no temperature setting:** not set until the first paid run shows whether Sol accepts it.
 - **C3, tracing on by default, off in tests:** SDK tracing sends run traces to the OpenAI dashboard, useful in the walkthrough (plan Q11). `npm test` sets `OPENAI_AGENTS_DISABLE_TRACING=1` so tests never touch the network.
 - **C3, `.env` loaded by Node (`--env-file-if-exists`), not a dotenv dependency.**
+- **C4, number grounding as a check:** catches invented numbers, the failure that would hurt most in front of a risk team. First version allowed sums and differences of any two tool numbers; measured, it accepted 486 of 488 integers from 13 to 500, so it checked nothing. Now only sibling fields combine and rounding must match the decimals written: 130 of 488 against a deliberately large output set, and a realistic answer passes. Residual: a number can still match by coincidence.
+- **C4, Scenarios run sequentially with a 180 s timeout each:** slower than parallel, but easy to read and gentle on rate limits. A failed run is recorded as a failed Scenario with its error; the rest still run.

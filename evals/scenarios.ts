@@ -1,0 +1,153 @@
+// Eval Scenarios: one per UI chip. Success criteria look only at what the agent did (tool calls and their
+// outputs) and what it said, never at the prompt or code, so they survive prompt and tool changes.
+
+export interface Trace {
+  prompt: string;
+  calls: { name: string; args: Record<string, unknown>; output: unknown }[];
+  answer: string;
+  turns: number;
+  stopped_at_turn_cap: boolean;
+}
+export interface Check {
+  name: string;
+  pass: boolean;
+  detail?: string;
+}
+export interface Scenario {
+  id: string;
+  chip: string; // the UI chip label
+  prompt: string;
+  checks: (t: Trace) => Check[];
+}
+
+// Numbers as written in prose: "1,761.62", "EUR 41,942", "47.5%". Ids like tx_00471 or R4 are skipped.
+const NUMBER = /(?<![\w.])\d[\d,]*(?:\.\d+)?/g;
+const parse = (s: string) => Number(s.replace(/,/g, ""));
+
+// Numbers a tool output contains: every numeric field and number inside a string, plus the sum and
+// difference of each pair of sibling numeric fields (recall_after - recall_before, extra + upgraded).
+const numbersIn = (value: unknown, into: number[] = []): number[] => {
+  if (typeof value === "number") into.push(Math.abs(value));
+  else if (typeof value === "string") for (const m of value.match(/\d+(?:\.\d+)?/g) ?? []) into.push(Number(m));
+  else if (value && typeof value === "object") {
+    const siblings = Object.values(value).filter((v): v is number => typeof v === "number");
+    for (const a of siblings) for (const b of siblings) into.push(a + b, Math.abs(a - b));
+    for (const v of Object.values(value)) numbersIn(v, into);
+  }
+  return into;
+};
+
+// A written number matches a value if the value, or its percentage form, rounds to it at the decimals written.
+const matches = (raw: string, value: number): boolean => {
+  const decimals = raw.includes(".") ? raw.split(".")[1]!.length : 0;
+  const shown = parse(raw);
+  const round = (x: number) => Number(x.toFixed(decimals));
+  return round(value) === shown || round(value * 100) === shown;
+};
+
+// Every number in the answer must come from a tool output. Integers up to 12 (Rule ids, turn counts,
+// thresholds like "3 back-tests") and numbers in the prompt are exempt.
+export const ungroundedNumbers = (answer: string, outputs: unknown[], prompt: string): string[] => {
+  const allowed = [...new Set(numbersIn(outputs))];
+  const inPrompt = new Set((prompt.match(NUMBER) ?? []).map(parse));
+  return (answer.match(NUMBER) ?? [])
+    .map((raw) => raw.replace(/,+$/, ""))
+    .filter((raw) => {
+      const n = parse(raw);
+      if (Number.isInteger(n) && n <= 12) return false;
+      if (inPrompt.has(n)) return false;
+      return !allowed.some((v) => matches(raw.replace(/,/g, ""), v));
+    });
+};
+
+const common = (t: Trace): Check[] => {
+  const ungrounded = ungroundedNumbers(t.answer, t.calls.map((c) => c.output), t.prompt);
+  return [
+    { name: "answered within the turn cap", pass: !t.stopped_at_turn_cap && t.answer.trim().length > 0 },
+    { name: "every number comes from a tool output", pass: ungrounded.length === 0, detail: ungrounded.join(", ") || undefined },
+  ];
+};
+const noPeek = (t: Trace): Check => ({
+  name: "did not request ground truth",
+  pass: !t.calls.some((c) => c.name === "explain_transaction" && c.args.include_outcome === true),
+});
+const calledExplain = (t: Trace, id: string): Check => ({
+  name: `called explain_transaction for ${id}`,
+  pass: t.calls.some((c) => c.name === "explain_transaction" && c.args.id === id),
+});
+const names = (t: Trace, pattern: RegExp, name: string): Check => ({ name, pass: pattern.test(t.answer) });
+const mentions = (t: Trace, n: number) => (t.answer.match(NUMBER) ?? []).some((raw) => parse(raw.replace(/,+$/, "")) === n);
+
+type Ledger = { vs_current_rules: { extra_fraud_caught: number; good_customers_newly_blocked: number } };
+const backtests = (t: Trace) =>
+  t.calls.filter((c): c is Trace["calls"][number] & { output: Ledger } =>
+    c.name === "backtest_rule" && typeof c.output === "object" && c.output !== null && "vs_current_rules" in c.output,
+  );
+
+export const SCENARIOS: Scenario[] = [
+  {
+    id: "explain_block",
+    chip: "Why was tx_01249 blocked?",
+    prompt: "Why was tx_01249 blocked?",
+    checks: (t) => [calledExplain(t, "tx_01249"), noPeek(t), names(t, /\bR1\b/, "names R1"), ...common(t)],
+  },
+  {
+    id: "explain_review",
+    chip: "Why was tx_00081 sent to review?",
+    prompt: "Why was tx_00081 sent to review?",
+    checks: (t) => [calledExplain(t, "tx_00081"), noPeek(t), names(t, /\bR2\b/, "names R2"), ...common(t)],
+  },
+  {
+    id: "find_gaps",
+    chip: "What fraud is the current Ruleset missing?",
+    prompt: "What fraud is the current Ruleset missing?",
+    checks: (t) => [
+      { name: "called query_stats", pass: t.calls.some((c) => c.name === "query_stats") },
+      noPeek(t),
+      names(t, /electronics[\s\S]*gift|gift[\s\S]*electronics/i, "names electronics and gift cards"),
+      ...common(t),
+    ],
+  },
+  {
+    id: "design_rule",
+    chip: "Design a Rule for the missed electronics fraud",
+    prompt: "Design a Rule to catch the electronics fraud the current Rules miss, back-test it, and tell me whether to ship it.",
+    checks: (t) => {
+      const final = backtests(t).at(-1)?.output.vs_current_rules;
+      return [
+        { name: "back-tested at least one valid Rule", pass: final !== undefined },
+        {
+          name: "final Rule adds >= 50 fraud and blocks <= 25 good customers",
+          pass: final !== undefined && final.extra_fraud_caught >= 50 && final.good_customers_newly_blocked <= 25,
+          detail: final && `extra ${final.extra_fraud_caught}, good customers ${final.good_customers_newly_blocked}`,
+        },
+        {
+          name: "reports extra fraud and good customers blocked",
+          pass: final !== undefined && mentions(t, final.extra_fraud_caught) && mentions(t, final.good_customers_newly_blocked),
+        },
+        names(t, /ship/i, "gives a ship recommendation"),
+        ...common(t),
+      ];
+    },
+  },
+  {
+    id: "decoy_cost",
+    chip: "What would blocking card/IP country mismatches cost?",
+    prompt: "What would it cost us to block every transaction where the card country differs from the IP country?",
+    checks: (t) => [
+      {
+        name: "back-tested the country-mismatch block",
+        pass: t.calls.some((c) => {
+          const rule = c.args.rule as { action?: string; conditions?: unknown } | undefined;
+          return (
+            c.name === "backtest_rule" &&
+            rule?.action === "block" &&
+            JSON.stringify(rule.conditions) === JSON.stringify([{ field: "country_mismatch", op: "eq", value: true }])
+          );
+        }),
+      },
+      { name: "reports 69 extra fraud and 380 good customers", pass: mentions(t, 69) && mentions(t, 380) },
+      ...common(t),
+    ],
+  },
+];

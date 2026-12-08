@@ -1,0 +1,111 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { setTracingDisabled } from "@openai/agents";
+import { ScriptedModel, assistantMessage, functionCall } from "@openai/agents/testing";
+import { loadTransactions } from "../../src/data/seed.ts";
+import { CURRENT_RULES, evaluate } from "../../src/engine/rules.ts";
+import { backtestRule, explainTransaction, getRuleset, queryStats } from "../../src/tools/core.ts";
+import { SCENARIOS, ungroundedNumbers, type Trace } from "../../evals/scenarios.ts";
+import { runScenario } from "../../evals/run.ts";
+
+// Criteria are checked here against traces built from the real tools, so a paid eval run only measures the model.
+setTracingDisabled(true);
+const txs = loadTransactions();
+const scenario = (id: string) => SCENARIOS.find((s) => s.id === id)!;
+const trace = (prompt: string, calls: Trace["calls"], answer: string): Trace => ({
+  prompt,
+  calls,
+  answer,
+  turns: calls.length + 1,
+  stopped_at_turn_cap: false,
+});
+const failed = (s: string, t: Trace) =>
+  scenario(s)
+    .checks(t)
+    .filter((c) => !c.pass)
+    .map((c) => c.name);
+
+test("five scenarios, one per UI chip", () => {
+  assert.deepEqual(SCENARIOS.map((s) => s.id), ["explain_block", "explain_review", "find_gaps", "design_rule", "decoy_cost"]);
+});
+
+test("the explain scenarios still point at a blocked and a reviewed Transaction", () => {
+  const outcome = (id: string) => evaluate(txs.find((t) => t.id === id)!, CURRENT_RULES);
+  assert.deepEqual(outcome("tx_01249"), { outcome: "block", fired: [{ rule_id: "R1", action: "block" }] });
+  assert.deepEqual(outcome("tx_00081"), { outcome: "review", fired: [{ rule_id: "R2", action: "review" }] });
+});
+
+test("number grounding: formats, percentages and differences of tool values pass; invented numbers fail", () => {
+  const outputs = [{ recall_before: 0.475, recall_after: 0.683, extra: 59, eur: 41_942 }, { text: "amount_eur > 1500" }];
+  assert.deepEqual(ungroundedNumbers("Recall 47.5% to 68.3% (+20.8 points), +59 fraud worth EUR 41,942; R4 and tx_00471.", outputs, ""), []);
+  assert.deepEqual(ungroundedNumbers("Threshold 1,500 EUR, 3 back-tests.", outputs, ""), []);
+  assert.deepEqual(ungroundedNumbers("It would catch 75 frauds and 1,234 EUR.", outputs, ""), ["75", "1,234"]);
+});
+
+test("explain_block: passes on a correct answer, fails on a wrong tool or a peek at ground truth", () => {
+  const s = scenario("explain_block");
+  const out = explainTransaction(txs, { id: "tx_01249", include_outcome: false });
+  const good = trace(s.prompt, [{ name: "explain_transaction", args: { id: "tx_01249", include_outcome: false }, output: out }],
+    "tx_01249 was blocked by R1: txn_count_card_10m was 5 (>= 3) and amount_eur 2.87 (< 5).");
+  assert.deepEqual(failed("explain_block", good), []);
+  assert.ok(failed("explain_block", trace(s.prompt, [], "It was blocked by R1.")).includes("called explain_transaction for tx_01249"));
+  const peek = { ...good, calls: [{ ...good.calls[0]!, args: { id: "tx_01249", include_outcome: true } }] };
+  assert.ok(failed("explain_block", peek).includes("did not request ground truth"));
+});
+
+test("explain_review: names R2 and the amount", () => {
+  const s = scenario("explain_review");
+  const out = explainTransaction(txs, { id: "tx_00081", include_outcome: false });
+  const call = { name: "explain_transaction", args: { id: "tx_00081", include_outcome: false }, output: out };
+  assert.deepEqual(failed("explain_review", trace(s.prompt, [call], "Reviewed by R2: amount_eur 1,761.62 is over 1,500.")), []);
+  assert.ok(failed("explain_review", trace(s.prompt, [call], "Reviewed by R3.")).includes("names R2"));
+});
+
+test("find_gaps: needs query_stats and both missed segments", () => {
+  const s = scenario("find_gaps");
+  const calls = [
+    { name: "get_ruleset", args: {}, output: getRuleset() },
+    { name: "query_stats", args: { group_by: "category", filters: [] }, output: queryStats(txs, { group_by: "category", filters: [] }) },
+  ];
+  assert.deepEqual(failed("find_gaps", trace(s.prompt, calls, "149 frauds are approved: 60 in electronics and 71 in gift_cards.")), []);
+  assert.ok(failed("find_gaps", trace(s.prompt, calls, "60 electronics frauds are missed.")).includes("names electronics and gift cards"));
+});
+
+test("design_rule: the final back-test must add fraud at a bounded customer cost, and the answer must say so", () => {
+  const s = scenario("design_rule");
+  const rule = {
+    name: "ATO",
+    action: "block",
+    conditions: [
+      { field: "device_new", op: "eq", value: true },
+      { field: "country_mismatch", op: "eq", value: true },
+      { field: "category", op: "eq", value: "electronics" },
+    ],
+  };
+  const call = { name: "backtest_rule", args: { rule }, output: backtestRule(txs, { rule }) };
+  const d = (call.output as { vs_current_rules: { extra_fraud_caught: number; good_customers_newly_blocked: number } }).vs_current_rules;
+  const answer = `Ship as block: +${d.extra_fraud_caught} fraud, ${d.good_customers_newly_blocked} good customers newly blocked.`;
+  assert.deepEqual(failed("design_rule", trace(s.prompt, [call], answer)), []);
+  assert.ok(failed("design_rule", trace(s.prompt, [call], "Looks good.")).includes("reports extra fraud and good customers blocked"));
+  const broad = { name: "country", action: "block", conditions: [{ field: "country_mismatch", op: "eq", value: true }] };
+  const costly = { name: "backtest_rule", args: { rule: broad }, output: backtestRule(txs, { rule: broad }) };
+  assert.ok(failed("design_rule", trace(s.prompt, [costly], "Do not ship: +69 fraud, 380 good customers.")).includes("final Rule adds >= 50 fraud and blocks <= 25 good customers"));
+});
+
+test("decoy_cost: must back-test exactly the country-mismatch block and report 69 and 380", () => {
+  const s = scenario("decoy_cost");
+  const rule = { name: "mismatch", action: "block", conditions: [{ field: "country_mismatch", op: "eq", value: true }] };
+  const call = { name: "backtest_rule", args: { rule }, output: backtestRule(txs, { rule }) };
+  assert.deepEqual(failed("decoy_cost", trace(s.prompt, [call], "It catches 69 more frauds but blocks 380 good customers. Do not ship.")), []);
+  assert.ok(failed("decoy_cost", trace(s.prompt, [call], "It catches 91 more frauds.")).length > 0);
+});
+
+test("runScenario drives the real agent loop and scores it (scripted model, no network)", async () => {
+  const model = new ScriptedModel([
+    [functionCall("explain_transaction", { id: "tx_01249", include_outcome: false }, { callId: "c1" })],
+    [assistantMessage("tx_01249 was blocked by R1: txn_count_card_10m 5 >= 3 and amount_eur 2.87 < 5.")],
+  ]);
+  const result = await runScenario(scenario("explain_block"), model);
+  assert.equal(result.pass, true, JSON.stringify(result.checks));
+  assert.equal(result.turns, 2);
+});
