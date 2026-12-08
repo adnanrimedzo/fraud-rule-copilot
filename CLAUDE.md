@@ -25,7 +25,7 @@ Project: fresh clone to working UI in < 3 min with only `OPENAI_API_KEY`; all fi
 ## Invariants
 1. Tools are read-only; nothing mutates `CURRENT_RULES` or the dataset.
 2. Tool outputs are aggregates (≤ ~2 KB); no raw row dumps except a single `explain_transaction`.
-3. `is_fraud` reaches the model only via `explain_transaction(include_outcome=true)` or back-test aggregates.
+3. `is_fraud` reaches the model only via `explain_transaction(include_outcome=true)` or aggregates (`query_stats`, `backtest_rule`); `planted_pattern` never reaches the model.
 4. Every LLM-supplied rule passes `validateRule`; errors are returned as data, never thrown.
 5. Hard cap of 12 model turns; the prompt has an explicit stopping rule.
 

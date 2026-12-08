@@ -57,7 +57,7 @@ export const CURRENT_RULES: Ruleset = deepFreeze([
   },
 ]);
 
-const holds = (tx: Transaction, c: Condition): boolean => {
+export const holds = (tx: Transaction, c: Condition): boolean => {
   const actual = tx[c.field];
   switch (c.op) {
     case "eq":
@@ -76,6 +76,13 @@ const holds = (tx: Transaction, c: Condition): boolean => {
       return (c.value as string[]).includes(actual as string);
   }
 };
+
+const SYMBOL: Record<Op, string> = { eq: "=", neq: "!=", gt: ">", gte: ">=", lt: "<", lte: "<=", in: "in" };
+
+// "amount_eur < 5", "ip_country in [ES, TR]": the form the model and the analyst read.
+export const describe = (c: Condition): string =>
+  `${c.field} ${SYMBOL[c.op]} ${Array.isArray(c.value) ? `[${c.value.join(", ")}]` : String(c.value)}`;
+export const whenText = (rule: Rule): string => rule.conditions.map(describe).join(" AND ");
 
 export const matches = (tx: Transaction, rule: Rule): boolean => rule.conditions.every((c) => holds(tx, c));
 

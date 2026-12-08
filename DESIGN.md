@@ -8,7 +8,7 @@
 | Rule | A named list of Conditions, all of which must hold, plus an action (`review` or `block`) | `Rule` |
 | Ruleset | The ordered list of Rules in force; `CURRENT_RULES` is the live one | `src/engine/rules.ts` |
 | Decision | The Ruleset's outcome for one Transaction: `block` beats `review` beats `approve`, plus the Rules that fired | `evaluate()` |
-| Back-test | Running a Rule over the 4-week history and reporting what it would have caught and whom it would have hurt | C2 |
+| Back-test | Running a Rule over the 4-week history and reporting what it would have caught and whom it would have hurt, alone and as a delta against `CURRENT_RULES` | `backtestRule()` |
 | Scenario | One eval case: a prompt plus success criteria checked independently of the prompt and code | C4 |
 
 ## Synthetic history
@@ -33,10 +33,35 @@ The decoy gives false positives a real cost: a naive `country_mismatch` Rule wou
 | R3 | gift cards over 150 EUR | review | Large gift card |
 | R4 | `country_mismatch` and `account_age_days < 7` | review | New account on a foreign IP |
 
+## Tools
+Four read-only tools (`src/tools/core.ts` as pure functions, `src/tools/index.ts` as SDK `tool()` wrappers with zod schemas). Domain knowledge lives in their descriptions, not the system prompt.
+
+| Tool | Answers | Output |
+|---|---|---|
+| `get_ruleset` | What Rules are in force? | R1-R4 with a readable `when` |
+| `explain_transaction(id, include_outcome)` | Why was this approved, reviewed or blocked, and how close was it to other Rules? | Features, Decision, every Condition with its actual value and pass/fail; `is_fraud` only if asked |
+| `query_stats(group_by, filters)` | Where does fraud slip through? | Per group: `n`, `fraud`, `rate`, `missed` (fraud the current Rules approve), `gmv` |
+| `backtest_rule(rule)` | Should we ship this Rule? | `alone` metrics and the `vs_current_rules` delta ledger |
+
+### The incremental back-test
+![Incremental back-test](docs/diagrams/backtest.png)
+
+Interactive version: `docs/diagrams/backtest.html` (source `backtest.dataflow.json`, rendered with archify).
+
+`backtest_rule` evaluates every Transaction twice, under `CURRENT_RULES` and under `CURRENT_RULES` plus the candidate, and reports only what changes: recall before and after, extra fraud caught (count, EUR), good customers newly blocked, good Transactions newly reviewed (analyst load), and which existing Rules already catch the fraud it hits. Measured on seed 42:
+
+| Candidate | Alone | vs current Rules |
+|---|---|---|
+| Account takeover: `device_new` and `country_mismatch` and electronics and over 400 EUR, block | precision 0.855, recall 0.208 | +59 fraud (41,942 EUR), 10 good customers newly blocked, recall 0.475 to 0.683 |
+| Block every `country_mismatch` | precision 0.173, recall 0.532 | +91 fraud, 380 good customers newly blocked (722 Transactions) |
+| Copy of R1 | precision 1.0 | +0 fraud: all 113 already caught by R1 |
+
+The last row is why the delta matters: on its own the copy looks perfect.
+
 ## Invariants and how they are enforced
 1. Read-only: `CURRENT_RULES` is deep-frozen; loaded rows and the row array are frozen. A test checks that mutation throws.
-2. Compact tool outputs: C2.
-3. Ground truth gated: `is_fraud` and `planted_pattern` are not Condition fields (`FIELD_TYPES`), so a Rule can never test them. `is_fraud` reaches the model only through `explain_transaction(include_outcome=true)` or back-test aggregates. `planted_pattern` never reaches the model, not even with `include_outcome=true`: it is the literal answer, kept for tests and evals only. C2 enforces both in tool outputs.
+2. Compact tool outputs: every tool returns aggregates or one Transaction. A test calls every tool, including the widest groupings (`hour`, `merchant_country`), and asserts each output is at most 2,048 bytes (largest measured: 1,768).
+3. Ground truth gated: `is_fraud` and `planted_pattern` are not Condition fields (`FIELD_TYPES`), so a Rule can never test them. `is_fraud` reaches the model only through `explain_transaction(include_outcome=true)` or back-test aggregates. `planted_pattern` never reaches the model, not even with `include_outcome=true`: it is the literal answer, kept for tests and evals only. `query_stats` counts as an aggregate channel (Adnan's decision in C2): per-group fraud counts, never per-Transaction labels. A test checks that no tool output contains `is_fraud` unless asked, and that none contains `planted_pattern` or a pattern name.
 4. `validateRule` returns `{ ok: false, errors }` instead of throwing, for any input (prototype keys like `"constructor"` included). Errors name the valid fields, ops, categories or countries so the model can repair its Rule: "pharmacy" fails with the list of real categories, "ZZ" with the list of countries in the data. A valid Rule is rebuilt from its checked parts with id `candidate`, so it can never be confused with a live Rule in a back-test.
 5. Turn cap: C3.
 
@@ -49,3 +74,9 @@ The decoy gives false positives a real cost: a naive `country_mismatch` Rule wou
 - **C1, features precomputed on each row (`country_mismatch`, `txn_count_card_10m`, `hour`):** Conditions stay simple field comparisons, so the DSL is one flat AND list with no expressions. Cost: a new feature means changing the seed and `types.ts`.
 - **C1, AND-only Rules:** easier to validate, explain and back-test. OR is expressed as separate Rules. Cost: no nested logic.
 - **C1, UTC hour treated as local:** keeps the seed simple. The "night" in `gift_card_burst` is UTC.
+- **C2, OpenAI Agents SDK (`@openai/agents` 0.23.1) and `zod` 4.6.7 added:** Adnan's choice. `tool()` gives strict JSON-schema arguments and the runner gives the turn cap, streaming and tracing, so there is no hand-written loop to maintain. Cost: a framework to explain in the walkthrough, and zod as its peer dependency.
+- **C2, zod enums for field, op and action, but `validateRule` still runs:** the schema stops malformed arguments before execution; `validateRule` checks the domain (value types, real categories and countries) and returns actionable errors.
+- **C2, `query_stats` reports fraud aggregates:** needed to answer "what is the current Ruleset missing?" in one call. Never per-Transaction labels.
+- **C2, fixed bands for continuous fields (`amount_band`, `account_age_band`, `card_age_band`, `velocity_band`):** keeps every grouping at 24 rows or fewer, so outputs stay under 2 KB. Cost: the model sees buckets, not exact thresholds; `backtest_rule` takes exact ones.
+- **C2, current Decisions cached per dataset:** every tool compares against them; computing them once keeps each back-test to one pass of the engine. Cost: a `WeakMap` keyed on the frozen array.
+- **C2, known `npm audit` findings:** high-severity `tar` advisories come in through `@openai/agents-core` 0.23.1 (archive extraction for its sandbox features). This project never extracts archives, so it is not reachable here; `npm audit fix --force` would change SDK versions mid-deadline. Revisit when the SDK bumps `tar`.

@@ -1,0 +1,188 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Incremental back-test (backtest_rule)",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1080,
+      660
+    ]
+  },
+  "stages": [
+    {
+      "label": "Inputs"
+    },
+    {
+      "label": "Guardrail"
+    },
+    {
+      "label": "Evaluate twice"
+    },
+    {
+      "label": "Compare"
+    },
+    {
+      "label": "Tool output"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "candidate",
+      "type": "external",
+      "label": "Candidate Rule",
+      "sublabel": "proposed by the model",
+      "stage": 0,
+      "row": 0
+    },
+    {
+      "id": "history",
+      "type": "database",
+      "label": "4-week history",
+      "sublabel": "19,994 Transactions",
+      "stage": 0,
+      "row": 3,
+      "tag": "frozen"
+    },
+    {
+      "id": "validate",
+      "type": "security",
+      "label": "validateRule",
+      "sublabel": "fields, ops, values",
+      "stage": 1,
+      "row": 0
+    },
+    {
+      "id": "errors",
+      "type": "external",
+      "label": "Errors as data",
+      "sublabel": "what to fix",
+      "stage": 2,
+      "row": 0
+    },
+    {
+      "id": "after",
+      "type": "backend",
+      "label": "Rules + candidate",
+      "sublabel": "Decision after",
+      "stage": 2,
+      "row": 1,
+      "width": 180
+    },
+    {
+      "id": "before",
+      "type": "backend",
+      "label": "CURRENT_RULES",
+      "sublabel": "Decision before",
+      "stage": 2,
+      "row": 3,
+      "tag": "cached",
+      "width": 180
+    },
+    {
+      "id": "delta",
+      "type": "backend",
+      "label": "Compare Decisions",
+      "sublabel": "per Transaction",
+      "stage": 3,
+      "row": 2
+    },
+    {
+      "id": "ledger",
+      "type": "frontend",
+      "label": "Delta ledger",
+      "sublabel": "vs_current_rules",
+      "stage": 4,
+      "row": 2,
+      "tag": "<= 2 KB"
+    }
+  ],
+  "flows": [
+    {
+      "from": "candidate",
+      "to": "validate",
+      "label": "rule JSON",
+      "variant": "emphasis",
+      "route": "straight"
+    },
+    {
+      "from": "validate",
+      "to": "errors",
+      "label": "invalid",
+      "variant": "security",
+      "route": "straight"
+    },
+    {
+      "from": "validate",
+      "to": "after",
+      "label": "valid Rule",
+      "variant": "emphasis"
+    },
+    {
+      "from": "history",
+      "to": "before",
+      "label": "each Transaction",
+      "route": "straight"
+    },
+    {
+      "from": "history",
+      "to": "after",
+      "label": "same Transactions",
+      "fromSide": "top",
+      "toSide": "left",
+      "via": [
+        [
+          100,
+          271
+        ]
+      ]
+    },
+    {
+      "from": "before",
+      "to": "delta",
+      "label": "before"
+    },
+    {
+      "from": "after",
+      "to": "delta",
+      "label": "after",
+      "variant": "emphasis"
+    },
+    {
+      "from": "delta",
+      "to": "ledger",
+      "label": "severity rose",
+      "variant": "emphasis",
+      "route": "straight"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "What the ledger reports",
+      "items": [
+        "recall before and after",
+        "extra fraud caught, count and EUR",
+        "good customers newly blocked; good Transactions newly reviewed",
+        "fraud already caught, by Rule id"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Why incremental",
+      "items": [
+        "A Rule's precision on its own can hide that it only duplicates R1-R4",
+        "Sign-off weighs marginal lift against customer friction"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Measured on seed 42",
+      "items": [
+        "Account-takeover Rule: +59 fraud, 10 good customers blocked",
+        "Block all cross-border: +91 fraud, 380 good customers blocked",
+        "Copy of R1: precision 1.0, +0 fraud"
+      ]
+    }
+  ]
+}
