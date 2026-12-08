@@ -8,6 +8,9 @@ const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
 const eur = (x: number) => Math.round(x);
 const SEVERITY: Record<Decision["outcome"], number> = { approve: 0, review: 1, block: 2 };
+// Below this many Transactions, fraud counts would reveal individual labels (invariant 3).
+const MIN_CELL = 10;
+const SUPPRESSED = `fewer than ${MIN_CELL} Transactions`;
 
 // Current Decisions, computed once per dataset: every tool compares against them.
 const decisionCache = new WeakMap<readonly Transaction[], Map<string, Decision>>();
@@ -67,8 +70,24 @@ const band = (x: number, edges: number[], unit = ""): string => {
 const AMOUNT_EDGES = [5, 50, 150, 400, 1500];
 const AGE_EDGES = [1, 7, 30, 180];
 
+export const GROUP_BYS = [
+  "category",
+  "merchant_country",
+  "card_country",
+  "ip_country",
+  "country_mismatch",
+  "device_new",
+  "hour",
+  "amount_band",
+  "account_age_band",
+  "card_age_band",
+  "velocity_band",
+  "decision",
+] as const;
+export type GroupBy = (typeof GROUP_BYS)[number];
+
 // Derived groupings keep continuous fields to a handful of buckets, so the output stays small.
-const GROUPERS = {
+const GROUPERS: Record<Exclude<GroupBy, "decision">, (t: Transaction) => string> = {
   category: (t: Transaction) => t.category,
   merchant_country: (t: Transaction) => t.merchant_country,
   card_country: (t: Transaction) => t.card_country,
@@ -80,9 +99,7 @@ const GROUPERS = {
   account_age_band: (t: Transaction) => band(t.account_age_days, AGE_EDGES, "d"),
   card_age_band: (t: Transaction) => band(t.card_age_days, AGE_EDGES, "d"),
   velocity_band: (t: Transaction) => (t.txn_count_card_10m >= 3 ? "3+" : String(t.txn_count_card_10m)),
-} as const;
-export const GROUP_BYS = ["decision", ...Object.keys(GROUPERS)] as [string, ...string[]];
-export type GroupBy = keyof typeof GROUPERS | "decision";
+};
 const AGE_BANDS = ["0-1d", "1-7d", "7-30d", "30-180d", "180d+"];
 const ORDERED: Record<string, string[]> = {
   amount_band: ["0-5", "5-50", "50-150", "150-400", "400-1500", "1500+"],
@@ -96,20 +113,24 @@ const ORDERED: Record<string, string[]> = {
 export const queryStats = (txs: readonly Transaction[], args: { group_by: GroupBy; filters: Condition[] }) => {
   if (args.filters.length > 0) {
     const check = validateRule({ action: "review", conditions: args.filters });
-    if (!check.ok) return { error: "invalid filters", errors: check.errors };
+    if (!check.ok) return { error: "invalid filters", errors: check.errors.map((e) => `filters: ${e}`) };
   }
   const decisions = currentDecisions(txs);
   const keyOf =
     args.group_by === "decision" ? (t: Transaction) => decisions.get(t.id)!.outcome : GROUPERS[args.group_by];
   const rows = txs.filter((t) => args.filters.every((c) => holds(t, c)));
   const stat = (list: readonly Transaction[]) => {
+    const gmv = eur(list.reduce((a, t) => a + t.amount_eur, 0));
+    if (list.length < MIN_CELL) {
+      return { n: list.length, fraud: null, rate: null, missed: null, gmv, suppressed: SUPPRESSED };
+    }
     const fraud = list.filter((t) => t.is_fraud);
     return {
       n: list.length,
       fraud: fraud.length,
-      rate: list.length ? r4(fraud.length / list.length) : 0,
+      rate: r4(fraud.length / list.length),
       missed: fraud.filter((t) => decisions.get(t.id)!.outcome === "approve").length,
-      gmv: eur(list.reduce((a, t) => a + t.amount_eur, 0)),
+      gmv,
     };
   };
   const groups = [...Map.groupBy(rows, keyOf)].map(([key, list]) => ({ key, ...stat(list) }));
@@ -132,6 +153,7 @@ export const backtestRule = (txs: readonly Transaction[], args: { rule: unknown 
   const delta = {
     extra_fraud_caught: 0,
     extra_fraud_eur: 0,
+    fraud_upgraded_review_to_block: 0,
     good_txns_newly_blocked: 0,
     good_gmv_newly_blocked_eur: 0,
     good_txns_newly_reviewed: 0,
@@ -160,9 +182,11 @@ export const backtestRule = (txs: readonly Transaction[], args: { rule: unknown 
     if (SEVERITY[after.outcome] <= SEVERITY[before.outcome]) continue;
     const change = `${before.outcome}->${after.outcome}`;
     outcomeChanges[change] = (outcomeChanges[change] ?? 0) + 1;
-    if (t.is_fraud) {
+    if (t.is_fraud && before.outcome === "approve") {
       delta.extra_fraud_caught++;
       delta.extra_fraud_eur += t.amount_eur;
+    } else if (t.is_fraud) {
+      delta.fraud_upgraded_review_to_block++;
     } else if (after.outcome === "block") {
       delta.good_txns_newly_blocked++;
       delta.good_gmv_newly_blocked_eur += t.amount_eur;
@@ -172,13 +196,17 @@ export const backtestRule = (txs: readonly Transaction[], args: { rule: unknown 
     }
   }
 
+  const summary = { name: rule.name, action: rule.action, when: whenText(rule) };
+  if (alone.fires < MIN_CELL) {
+    return { rule: summary, fires: alone.fires, suppressed: `${SUPPRESSED} match; broaden the Rule to see its metrics` };
+  }
   return {
-    rule: { name: rule.name, action: rule.action, when: whenText(rule) },
+    rule: summary,
     alone: {
       ...alone,
       good_gmv_eur: eur(alone.good_gmv_eur),
       good_customers_hit: aloneGoodCustomers.size,
-      precision: alone.fires ? r3(alone.fraud_caught / alone.fires) : null,
+      precision: r3(alone.fraud_caught / alone.fires),
       recall: r3(alone.fraud_caught / fraudTotal),
     },
     vs_current_rules: {

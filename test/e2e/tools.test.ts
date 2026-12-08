@@ -9,14 +9,12 @@ import { makeTools } from "../../src/tools/index.ts";
 // Every call goes through the SDK FunctionTool, as the agent runner would call it.
 const txs = loadTransactions();
 const tools = makeTools(txs);
-const outputs: string[] = [];
-const call = async (name: string, args: object): Promise<Record<string, unknown>> => {
+const raw = async (name: string, args: string): Promise<unknown> => {
   const t = tools.find((x) => x.name === name);
   assert.ok(t, `no tool ${name}`);
-  const out = await t.invoke(new RunContext(), JSON.stringify(args));
-  outputs.push(JSON.stringify(out));
-  return out as unknown as Record<string, unknown>;
+  return t.invoke(new RunContext(), args);
 };
+const call = async (name: string, args: object) => (await raw(name, JSON.stringify(args))) as Record<string, unknown>;
 const hashOf = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 const before = { rules: hashOf(CURRENT_RULES), data: hashOf(txs) };
 
@@ -97,6 +95,18 @@ test("backtest_rule reports the delta against CURRENT_RULES (the incremental bac
   assert.equal(delta.recall_after, 0.683);
 });
 
+test("extra_fraud_caught counts only fraud the current Rules approve, matching the recall change", async () => {
+  // Block every Transaction whose card country differs from its IP country (demo chip 5).
+  const out = await call("backtest_rule", {
+    rule: { name: "block card/IP country mismatch", action: "block", conditions: [{ field: "country_mismatch", op: "eq", value: true }] },
+  });
+  const d = out.vs_current_rules as Record<string, number>;
+  assert.equal(d.extra_fraud_caught, Math.round((d.recall_after! - d.recall_before!) * 284));
+  assert.equal(d.extra_fraud_caught, 69);
+  assert.equal(d.fraud_upgraded_review_to_block, 22); // R4 already reviewed these
+  assert.equal(d.good_customers_newly_blocked, 380);
+});
+
 test("backtest_rule exposes a Rule that only duplicates an existing one", async () => {
   const dupe = {
     name: "copy of R1",
@@ -122,14 +132,65 @@ test("backtest_rule returns validation errors as data", async () => {
   assert.match((out.errors as string[]).join(" "), /valid categories are/);
 });
 
-test("invariants across every call above: <= 2 KB, no planted_pattern, nothing mutated", async () => {
-  // Widest groupings, to bound output size.
-  for (const group_by of ["hour", "merchant_country", "ip_country", "amount_band", "decision"]) {
-    await call("query_stats", { group_by, filters: [] });
-  }
-  for (const s of outputs) {
-    assert.ok(s.length <= 2048, `output of ${s.length} bytes: ${s.slice(0, 80)}`);
-    assert.ok(!/planted_pattern|card_testing|account_takeover|gift_card_burst|frequent_traveller/.test(s), "ground-truth label leaked");
+test("small cells are suppressed, so no single Transaction's label leaks", async () => {
+  const tx = txs.find((t) => t.id === "tx_00014")!; // the only row with this amount at this hour
+  const narrow = [
+    { field: "amount_eur", op: "eq", value: tx.amount_eur },
+    { field: "hour", op: "eq", value: tx.hour },
+  ];
+  const stats = await call("query_stats", { group_by: "category", filters: narrow });
+  assert.deepEqual(stats.total, { n: 1, fraud: null, rate: null, missed: null, gmv: 73, suppressed: "fewer than 10 Transactions" });
+  const bt = await call("backtest_rule", { rule: { name: "one row", action: "block", conditions: narrow } });
+  assert.equal(bt.fires, 1);
+  assert.match(String(bt.suppressed), /fewer than 10/);
+  assert.ok(!("alone" in bt) && !("vs_current_rules" in bt), "label-derived metrics returned for a tiny Rule");
+});
+
+test("bad arguments come back as actionable errors from the SDK layer", async () => {
+  const out = await raw("query_stats", JSON.stringify({ group_by: "zip_code", filters: [] }));
+  assert.match(String(out), /^invalid arguments: .*group_by/s);
+  assert.match(String(await raw("query_stats", "{not json")), /^invalid arguments/);
+});
+
+test("a bug inside a tool surfaces as an exception, not as an error string", async () => {
+  const broken = makeTools(null as unknown as typeof txs); // every data access throws a TypeError
+  const explain = broken.find((t) => t.name === "explain_transaction")!;
+  await assert.rejects(explain.invoke(new RunContext(), JSON.stringify({ id: "tx_00001", include_outcome: false })), TypeError);
+});
+
+test("oversized inputs cannot blow up outputs", async () => {
+  const dupes = await call("query_stats", {
+    group_by: "category",
+    filters: [{ field: "ip_country", op: "in", value: ["ES", "ES"] }],
+  });
+  assert.match((dupes.errors as string[]).join(" "), /^filters: .*duplicate/);
+  const long = await call("backtest_rule", {
+    rule: { name: "x".repeat(5_000), action: "review", conditions: [{ field: "amount_eur", op: "gt", value: 1000 }] },
+  });
+  assert.equal((long.rule as { name: string }).name.length, 80);
+});
+
+// Representative and worst-case calls, run here so this test stands alone.
+const BATTERY: [string, object][] = [
+  ["get_ruleset", {}],
+  ["explain_transaction", { id: "tx_00471", include_outcome: false }],
+  ["explain_transaction", { id: "tx_99999", include_outcome: false }],
+  ...["category", "hour", "merchant_country", "ip_country", "card_country", "amount_band", "account_age_band", "card_age_band", "velocity_band", "decision", "device_new", "country_mismatch"].map(
+    (group_by): [string, object] => ["query_stats", { group_by, filters: [] }],
+  ),
+  ["query_stats", { group_by: "hour", filters: [{ field: "category", op: "in", value: ["gift_cards", "electronics"] }] }],
+  ["backtest_rule", { rule: ATO_RULE }],
+  ["backtest_rule", { rule: { name: "y".repeat(5_000), action: "block", conditions: [{ field: "country_mismatch", op: "eq", value: true }] } }],
+  ["backtest_rule", { rule: { name: "bad", action: "block", conditions: [{ field: "category", op: "eq", value: "pharmacy" }] } }],
+];
+
+test("invariants for every tool: <= 2 KB, no is_fraud unless asked, no planted_pattern, nothing mutated", async () => {
+  for (const [name, args] of BATTERY) {
+    const s = JSON.stringify(await call(name, args));
+    assert.ok(s.length <= 2048, `${name} output of ${s.length} bytes`);
+    assert.ok(!s.includes("is_fraud"), `${name} leaked is_fraud without include_outcome`);
+    assert.ok(!/planted_pattern|card_testing|account_takeover|gift_card_burst|frequent_traveller/.test(s), `${name} leaked a label`);
   }
   assert.deepEqual({ rules: hashOf(CURRENT_RULES), data: hashOf(txs) }, before);
 });
+

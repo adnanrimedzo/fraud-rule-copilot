@@ -162,9 +162,9 @@
       "title": "What the ledger reports",
       "items": [
         "recall before and after",
-        "extra fraud caught, count and EUR",
-        "good customers newly blocked; good Transactions newly reviewed",
-        "fraud already caught, by Rule id"
+        "extra fraud the Rules now miss",
+        "newly blocked customers, new reviews",
+        "overlap by Rule; tiny Rules hidden"
       ]
     },
     {
@@ -179,8 +179,8 @@
       "dot": "rose",
       "title": "Measured on seed 42",
       "items": [
-        "Account-takeover Rule: +59 fraud, 10 good customers blocked",
-        "Block all cross-border: +91 fraud, 380 good customers blocked",
+        "Account takeover: +59 fraud, 10 good customers blocked",
+        "Card/IP mismatch: +69 fraud, 380 good customers blocked",
         "Copy of R1: precision 1.0, +0 fraud"
       ]
     }

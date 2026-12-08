@@ -48,22 +48,24 @@ Four read-only tools (`src/tools/core.ts` as pure functions, `src/tools/index.ts
 
 Interactive version: `docs/diagrams/backtest.html` (source `backtest.dataflow.json`, rendered with archify).
 
-`backtest_rule` evaluates every Transaction twice, under `CURRENT_RULES` and under `CURRENT_RULES` plus the candidate, and reports only what changes: recall before and after, extra fraud caught (count, EUR), good customers newly blocked, good Transactions newly reviewed (analyst load), and which existing Rules already catch the fraud it hits. Measured on seed 42:
+`backtest_rule` evaluates every Transaction twice, under `CURRENT_RULES` and under `CURRENT_RULES` plus the candidate, and reports only what changes: recall before and after; extra fraud caught (fraud the current Rules approve, so it always equals the recall change) with its EUR value; fraud already reviewed that a block Rule would merely upgrade to block (reported separately, not as extra); good customers newly blocked; good Transactions newly reviewed (analyst load); and which existing Rules already catch the fraud it hits. A Rule matching fewer than 10 Transactions returns only its match count. Measured on seed 42:
 
 | Candidate | Alone | vs current Rules |
 |---|---|---|
 | Account takeover: `device_new` and `country_mismatch` and electronics and over 400 EUR, block | precision 0.855, recall 0.208 | +59 fraud (41,942 EUR), 10 good customers newly blocked, recall 0.475 to 0.683 |
-| Block every `country_mismatch` | precision 0.173, recall 0.532 | +91 fraud, 380 good customers newly blocked (722 Transactions) |
+| Block every `country_mismatch` (card country differs from IP country; demo chip 5) | precision 0.173, recall 0.532 | +69 fraud (43,043 EUR), 22 more only upgraded from review, 380 good customers newly blocked (722 Transactions), recall 0.475 to 0.718 |
 | Copy of R1 | precision 1.0 | +0 fraud: all 113 already caught by R1 |
 
 The last row is why the delta matters: on its own the copy looks perfect.
 
 ## Invariants and how they are enforced
 1. Read-only: `CURRENT_RULES` is deep-frozen; loaded rows and the row array are frozen. A test checks that mutation throws.
-2. Compact tool outputs: every tool returns aggregates or one Transaction. A test calls every tool, including the widest groupings (`hour`, `merchant_country`), and asserts each output is at most 2,048 bytes (largest measured: 1,768).
-3. Ground truth gated: `is_fraud` and `planted_pattern` are not Condition fields (`FIELD_TYPES`), so a Rule can never test them. `is_fraud` reaches the model only through `explain_transaction(include_outcome=true)` or back-test aggregates. `planted_pattern` never reaches the model, not even with `include_outcome=true`: it is the literal answer, kept for tests and evals only. `query_stats` counts as an aggregate channel (Adnan's decision in C2): per-group fraud counts, never per-Transaction labels. A test checks that no tool output contains `is_fraud` unless asked, and that none contains `planted_pattern` or a pattern name.
+2. Compact tool outputs: every tool returns aggregates or one Transaction. Rule names are cut to 80 characters and `in` lists may not repeat values, so echoed inputs stay small. A self-contained test calls every tool, every grouping and worst-case inputs (a 5,000-character name), and asserts each output is at most 2,048 bytes (largest measured: 1,768).
+3. Ground truth gated: `is_fraud` and `planted_pattern` are not Condition fields (`FIELD_TYPES`), so a Rule can never test them. `is_fraud` reaches the model only through `explain_transaction(include_outcome=true)` or aggregates (`query_stats`, `backtest_rule`; Adnan's decision in C2). `planted_pattern` never reaches the model, not even with `include_outcome=true`: it is the literal answer, kept for tests and evals only. Aggregates over fewer than 10 Transactions are suppressed, so a narrow filter or Rule cannot reveal one Transaction's label (without this, filtering on tx_00014's amount and hour returned `n: 1, fraud: 1`). Tests check that no tool output contains `is_fraud` unless asked, none contains `planted_pattern` or a pattern name, and tiny cells are suppressed.
 4. `validateRule` returns `{ ok: false, errors }` instead of throwing, for any input (prototype keys like `"constructor"` included). Errors name the valid fields, ops, categories or countries so the model can repair its Rule: "pharmacy" fails with the list of real categories, "ZZ" with the list of countries in the data. A valid Rule is rebuilt from its checked parts with id `candidate`, so it can never be confused with a live Rule in a back-test.
 5. Turn cap: C3.
+
+Errors: Rule and filter problems come back from `validateRule` as data. Malformed arguments are caught by the SDK's zod check and returned through a custom `errorFunction` as "invalid arguments: ..." (the SDK redacts the zod details by default, so the message says what to check). Any other exception inside a tool is a bug: the `errorFunction` rethrows it instead of hiding it behind a generic string, and a test checks that.
 
 ## Trade-off log
 - **C0, `node:test` over Jest or Vitest:** no extra dependency, fast enough. Cost: plainer output.
@@ -80,3 +82,6 @@ The last row is why the delta matters: on its own the copy looks perfect.
 - **C2, fixed bands for continuous fields (`amount_band`, `account_age_band`, `card_age_band`, `velocity_band`):** keeps every grouping at 24 rows or fewer, so outputs stay under 2 KB. Cost: the model sees buckets, not exact thresholds; `backtest_rule` takes exact ones.
 - **C2, current Decisions cached per dataset:** every tool compares against them; computing them once keeps each back-test to one pass of the engine. Cost: a `WeakMap` keyed on the frozen array.
 - **C2, known `npm audit` findings:** high-severity `tar` advisories come in through `@openai/agents-core` 0.23.1 (archive extraction for its sandbox features). This project never extracts archives, so it is not reachable here; `npm audit fix --force` would change SDK versions mid-deadline. Revisit when the SDK bumps `tar`.
+- **C2.1, `extra_fraud_caught` counts only fraud the current Rules approve:** the first version counted review-to-block upgrades too and reported +91 for the card/IP mismatch Rule while its own recall line implied +69. Upgrades are now reported separately, and a test pins extra fraud to the recall change.
+- **C2.1, small-cell suppression at 10 Transactions:** closes the single-row label leak found in review. Residual risk accepted: two queries that differ by one row (differencing) can still reveal a label; closing that needs noise or query auditing, out of scope for a demo.
+- **C2.1, fixed message for malformed arguments:** turning off the SDK's redaction would expose tool inputs in logs to get zod details. With strict schemas OpenAI models should not produce malformed arguments at all, so a fixed, actionable message is enough.

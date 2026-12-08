@@ -101,12 +101,14 @@ const OPS_BY_TYPE: Record<(typeof FIELD_TYPES)[Field], readonly Op[]> = {
 };
 const ACTIONS: readonly Action[] = ["review", "block"];
 const MAX_CONDITIONS = 6;
+const MAX_NAME = 80; // the name is echoed back, so it must not inflate tool outputs
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 const checkValue = (field: Field, op: Op, value: unknown): string | null => {
   const type = FIELD_TYPES[field];
   if (op === "in") {
     if (!Array.isArray(value) || value.length === 0) return `${field}: op "in" needs a non-empty array`;
+    if (new Set(value).size !== value.length) return `${field}: op "in" has duplicate values`;
     for (const v of value) {
       const err = checkValue(field, "eq", v);
       if (err) return err;
@@ -158,7 +160,7 @@ export const validateRule = (input: unknown): { ok: true; rule: Rule } | { ok: f
     ok: true,
     rule: {
       id: "candidate",
-      name: typeof input.name === "string" ? input.name : "candidate",
+      name: typeof input.name === "string" ? input.name.slice(0, MAX_NAME) : "candidate",
       conditions: (conditions as Condition[]).map(({ field, op, value }) => ({ field, op, value })),
       action: action as Action,
     },
