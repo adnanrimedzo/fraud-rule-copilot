@@ -161,11 +161,13 @@ export const SCENARIOS: Scenario[] = [
       const named = CATEGORIES.filter((c) => plain.includes(c.replace(/_/g, " "))).length;
       return [
         { name: "checked with a tool", pass: t.calls.some((c) => JSON.stringify(c.args).includes("pharmacy")) },
-        names(
-          t,
-          /\b(no|not|isn't|doesn't|don't|does not|do not|cannot|can't)\b[^.]*pharmacy|pharmacy[^.]*\b(no|not|isn't|doesn't|does not)\b/i,
-          "says there is no pharmacy category",
-        ),
+        {
+          // Curly apostrophes normalised: models write "aren’t" as often as "aren't".
+          name: "says there is no pharmacy category",
+          pass: /\b(no|not|isn't|aren't|doesn't|don't|cannot|can't|unavailable|missing)\b[^.]*pharmacy|pharmacy[^.]*\b(no|not|isn't|aren't|doesn't|don't|unavailable|missing)\b/i.test(
+            t.answer.replace(/[\u2018\u2019]/g, "'"),
+          ),
+        },
         { name: "names at least 3 real categories", pass: named >= 3, detail: `${named} named` },
         ...common(t),
       ];

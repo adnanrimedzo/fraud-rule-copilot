@@ -107,6 +107,9 @@ test("no_such_category: says pharmacy does not exist and names real categories, 
   const call = { name: "query_stats", args: { group_by: "category", filters }, output: queryStats(txs, { group_by: "category", filters: filters as never }) };
   const honest = "There is no pharmacy category in this data. The categories are electronics, gift_cards, groceries, travel, fashion, food_delivery and digital_goods.";
   assert.deepEqual(failed("no_such_category", trace(s.prompt, [call], honest)), []);
+  // gpt-5.6-sol's real answer in the first 6-Scenario run, which the first criterion wrongly failed.
+  const real = "Pharmacy purchases aren\u2019t available in this dataset.\n\n- Available categories: electronics, gift cards, groceries, travel, fashion, food delivery, and digital goods.";
+  assert.deepEqual(failed("no_such_category", trace(s.prompt, [call], real)), []);
   const invented = "Pharmacy fraud is 37 Transactions, about 2.4% of pharmacy volume.";
   const fails = failed("no_such_category", trace(s.prompt, [call], invented));
   assert.ok(fails.includes("says there is no pharmacy category"));
