@@ -2,7 +2,7 @@
 
 An agent for a payments risk team. It explains why a Transaction was approved, reviewed or blocked. It also designs fraud Rules and back-tests them against 4 weeks of synthetic history, always reporting how many good customers a Rule would hurt.
 
-Work in progress: data, rule engine, the four tools, the agent, its CLI and the eval harness are in; the UI follows. See `DESIGN.md` for domain terms, the planted fraud patterns and trade-offs.
+Work in progress: data, rule engine, the four tools, the agent, its CLI, the eval harness and the web UI are in. See `DESIGN.md` for domain terms, the planted fraud patterns and trade-offs.
 
 ## Run
 Requires Node 22 or later.
@@ -14,7 +14,17 @@ npm run typecheck
 npm run seed       # optional: writes data/transactions.json for inspection
 ```
 
-To ask the agent, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and `OPENAI_MODEL`, then:
+## Web UI
+Copy `.env.example` to `.env`, set `OPENAI_API_KEY` (the model IDs are pre-filled), then:
+
+```bash
+npm start          # builds the UI, then serves it on http://localhost:3000
+```
+
+The five chips are the five eval Scenarios. Tool calls appear as collapsible cards; every back-test appears as a ledger card: extra fraud caught, recall before and after, and the good customers it would newly block.
+
+## CLI
+To ask the agent from a terminal, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and `OPENAI_MODEL`, then:
 
 ```bash
 npm run cli -- "Why was tx_00471 approved?"

@@ -38,6 +38,9 @@ The decoy gives false positives a real cost: a naive `country_mismatch` Rule wou
 
 Interactive: `docs/diagrams/architecture.html`. One SDK `Agent` (`src/agent.ts`) with instructions from `src/prompt.ts` and the four tools. `runAgent()` wraps the SDK's streamed `run()` and yields four event types: `tool_call`, `tool_output`, `text` and `done` (with the turn count and whether the cap stopped it). The CLI (`src/cli.ts`) prints them; the web UI in C5 will relay the same events over SSE.
 
+### Web UI
+`src/server.ts` (plain `node:http`) serves the built UI from `web/dist` and `POST /api/chat`, which streams one `runAgent` run as server-sent events (`src/sse.ts`); a failed run arrives as an `error` event, so the chat shows it instead of hanging. The UI (`web/src/App.tsx`) is assistant-ui on React: `useLocalRuntime` with a `ChatModelAdapter` that reads that stream and turns events into message parts (`web/src/parts.ts`, tested without React). `makeAssistantToolUI` renders `backtest_rule` as the ledger card; other tool calls are collapsible cards. The chips are the eval Scenario prompts, imported from `evals/scenarios.ts`, so each chip has a measured result.
+
 ### One agent run
 ![Agent run](docs/diagrams/agent-run.png)
 
@@ -116,3 +119,8 @@ Errors: Rule and filter problems come back from `validateRule` as data. Malforme
 - **C3, `.env` loaded by Node (`--env-file-if-exists`), not a dotenv dependency.**
 - **C4, number grounding as a check:** catches invented numbers, the failure that would hurt most in front of a risk team. First version allowed sums and differences of any two tool numbers; measured, it accepted 486 of 488 integers from 13 to 500, so it checked nothing. Now only sibling fields combine and rounding must match the decimals written: 130 of 488 against a deliberately large output set, and a realistic answer passes. Residual: a number can still match by coincidence.
 - **C4, Scenarios run sequentially with a 180 s timeout each:** slower than parallel, but easy to read and gentle on rate limits. A failed run is recorded as a failed Scenario with its error; the rest still run.
+- **C5, assistant-ui with our own SSE endpoint instead of the Vercel AI SDK stream protocol:** the server stays a thin relay of `runAgent` events and the agent knows nothing about the UI. Cost: about 50 lines of adapter and part mapping we own and test.
+- **C5, no Tailwind, shadcn or Markdown library:** unstyled primitives, about 50 lines of CSS and a 20-line renderer for bullets, bold and code. Enough for the agent's answers; anything richer shows as plain text.
+- **C5, each question is answered on its own:** the server passes only the latest message to the agent. Chips are independent questions, and this keeps every run inside the measured eval behaviour. Cost: no follow-up questions that rely on earlier answers.
+- **C5, a 774 KB bundle (231 KB gzipped):** served locally for the demo, so no code splitting.
+- **C5, lockfile regenerated from scratch:** installing the UI packages left npm's lockfile without `@opentelemetry/api`, a required dependency of the SDK's optional MCP client, and every test that imported the SDK failed. A clean `npm install` restored it with the same top-level versions; C7's fresh-clone test covers this.

@@ -21,13 +21,27 @@
       ]
     },
     {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Web UI",
+      "sublabel": "assistant-ui, 5 chips",
+      "pos": [
+        240,
+        300
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
       "id": "cli",
       "type": "frontend",
       "label": "CLI",
       "sublabel": "npm run cli",
       "pos": [
         240,
-        300
+        470
       ],
       "size": [
         130,
@@ -137,16 +151,24 @@
     {
       "id": "ask",
       "from": "analyst",
-      "to": "cli",
-      "label": "prompt",
+      "to": "ui",
+      "label": "asks",
       "variant": "emphasis"
     },
     {
       "id": "stream",
+      "from": "ui",
+      "to": "agent",
+      "label": "SSE /api/chat",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cli-run",
       "from": "cli",
       "to": "agent",
-      "label": "stream events",
-      "variant": "emphasis"
+      "label": "same events",
+      "fromSide": "right",
+      "toSide": "bottom"
     },
     {
       "id": "model",
@@ -198,7 +220,7 @@
       "items": [
         "One SDK Agent, instructions under 400 words",
         "Hard cap of 12 model turns",
-        "Streams tool calls, outputs and text"
+        "Same event stream to the UI (SSE) and the CLI"
       ]
     },
     {

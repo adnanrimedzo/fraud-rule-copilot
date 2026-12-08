@@ -5026,13 +5026,14 @@
         <rect data-graph-role="structural-frame" data-composition-frame-kind="security-group" data-composition-frame-id="0" data-composition-frame-label="read-only, no writes" x="630" y="270" width="420" height="284" rx="8" class="c-security-group" stroke-width="1"/>
 
         <!-- Connection paths (before components for correct z-order) -->
-        <path data-edge-from="analyst" data-edge-to="cli" data-edge-label="prompt" data-edge-key="0" data-edge-id="ask" data-composition-points="170,332;240,332" d="M 170 332 L 240 332" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="cli" data-edge-to="agent" data-edge-label="stream events" data-edge-key="1" data-edge-id="stream" data-composition-points="370,332;440,332" d="M 370 332 L 440 332" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="agent" data-edge-to="openai" data-edge-label="model turns" data-edge-key="2" data-edge-id="model" data-composition-points="510,300;510,184" d="M 510 300 L 510 184" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="agent" data-edge-to="tools" data-edge-label="tool calls" data-edge-key="3" data-edge-id="calls" data-composition-points="580,332;660,332" d="M 580 332 L 660 332" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="tools" data-edge-to="guard" data-edge-label="every Rule" data-edge-key="4" data-edge-id="check" data-composition-points="730,364;730,388;756,388;756,446;740,446;740,470" d="M 730 364 L 730 380 Q 730 388 738 388 L 748 388 Q 756 388 756 396 L 756 438 Q 756 446 748 446 L 748 446 Q 740 446 740 454 L 740 470" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="tools" data-edge-to="engine" data-edge-label="evaluate" data-edge-key="5" data-edge-id="evaluate" data-composition-points="800,332;880,332" d="M 800 332 L 880 332" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="engine" data-edge-to="data" data-edge-label="read" data-edge-key="6" data-edge-id="read" data-composition-points="950,364;950,470" d="M 950 364 L 950 470" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="analyst" data-edge-to="ui" data-edge-label="asks" data-edge-key="0" data-edge-id="ask" data-composition-points="170,332;240,332" d="M 170 332 L 240 332" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="ui" data-edge-to="agent" data-edge-label="SSE /api/chat" data-edge-key="1" data-edge-id="stream" data-composition-points="370,332;440,332" d="M 370 332 L 440 332" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="cli" data-edge-to="agent" data-edge-label="same events" data-edge-key="2" data-edge-id="cli-run" data-composition-points="370,502;510,502;510,364" d="M 370 502 L 502 502 Q 510 502 510 494 L 510 364" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="agent" data-edge-to="openai" data-edge-label="model turns" data-edge-key="3" data-edge-id="model" data-composition-points="510,300;510,184" d="M 510 300 L 510 184" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="agent" data-edge-to="tools" data-edge-label="tool calls" data-edge-key="4" data-edge-id="calls" data-composition-points="580,332;660,332" d="M 580 332 L 660 332" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="tools" data-edge-to="guard" data-edge-label="every Rule" data-edge-key="5" data-edge-id="check" data-composition-points="730,364;730,388;756,388;756,446;740,446;740,470" d="M 730 364 L 730 380 Q 730 388 738 388 L 748 388 Q 756 388 756 396 L 756 438 Q 756 446 748 446 L 748 446 Q 740 446 740 454 L 740 470" class="a-security" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="tools" data-edge-to="engine" data-edge-label="evaluate" data-edge-key="6" data-edge-id="evaluate" data-composition-points="800,332;880,332" d="M 800 332 L 880 332" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="engine" data-edge-to="data" data-edge-label="read" data-edge-key="7" data-edge-id="read" data-composition-points="950,364;950,470" d="M 950 364 L 950 470" class="a-default" stroke-width="1.5" marker-end="url(#arrowhead)"/>
 
         <!-- Components -->
         <g id="node-analyst" data-node-id="analyst" data-node-label="Risk analyst" tabindex="0" role="button" aria-label="Focus Risk analyst, asks in plain English, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="asks in plain English" data-node-context="Architecture component">
@@ -5047,8 +5048,8 @@
         <text data-detail="context" x="105" y="346" class="t-muted" font-size="9" text-anchor="middle">asks in plain English</text>
         </g>
 
-        <g id="node-cli" data-node-id="cli" data-node-label="CLI" tabindex="0" role="button" aria-label="Focus CLI, npm run cli, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="npm run cli" data-node-context="Architecture component">
-          <title>CLI · npm run cli · Architecture component</title>
+        <g id="node-ui" data-node-id="ui" data-node-label="Web UI" tabindex="0" role="button" aria-label="Focus Web UI, assistant-ui, 5 chips, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="assistant-ui, 5 chips" data-node-context="Architecture component">
+          <title>Web UI · assistant-ui, 5 chips · Architecture component</title>
           <rect x="240" y="300" width="130" height="64" rx="6" class="c-mask"/>
           <rect x="240" y="300" width="130" height="64" rx="6" class="c-frontend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(246 306) scale(0.6875)">
@@ -5057,8 +5058,22 @@
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="305" y="330" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">CLI</text>
-        <text data-detail="context" x="305" y="346" class="t-muted" font-size="9" text-anchor="middle">npm run cli</text>
+          <text data-node-label="" data-detail-anchor="" x="305" y="330" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Web UI</text>
+        <text data-detail="context" x="305" y="346" class="t-muted" font-size="9" text-anchor="middle">assistant-ui, 5 chips</text>
+        </g>
+
+        <g id="node-cli" data-node-id="cli" data-node-label="CLI" tabindex="0" role="button" aria-label="Focus CLI, npm run cli, Architecture component" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="npm run cli" data-node-context="Architecture component">
+          <title>CLI · npm run cli · Architecture component</title>
+          <rect x="240" y="470" width="130" height="64" rx="6" class="c-mask"/>
+          <rect x="240" y="470" width="130" height="64" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(246 476) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="305" y="500" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">CLI</text>
+        <text data-detail="context" x="305" y="516" class="t-muted" font-size="9" text-anchor="middle">npm run cli</text>
         </g>
 
         <g id="node-agent" data-node-id="agent" data-node-label="Agent" tabindex="0" role="button" aria-label="Focus Agent, Agents SDK run(), Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Agents SDK run()" data-node-tag="maxTurns 12" data-node-context="Architecture component">
@@ -5132,31 +5147,35 @@
         </g>
 
         <!-- Connection labels -->
-        <g data-detail="context" data-edge-from="analyst" data-edge-to="cli" data-edge-label="prompt" data-edge-key="0" data-edge-id="ask">
-          <rect x="185.6" y="312" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="205" y="322" class="t-backend" font-size="8" text-anchor="middle">prompt</text>
+        <g data-detail="context" data-edge-from="analyst" data-edge-to="ui" data-edge-label="asks" data-edge-key="0" data-edge-id="ask">
+          <rect x="190" y="312" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="205" y="322" class="t-backend" font-size="8" text-anchor="middle">asks</text>
         </g>
-        <g data-detail="context" data-edge-from="cli" data-edge-to="agent" data-edge-label="stream events" data-edge-key="1" data-edge-id="stream">
+        <g data-detail="context" data-edge-from="ui" data-edge-to="agent" data-edge-label="SSE /api/chat" data-edge-key="1" data-edge-id="stream">
           <rect x="368.8" y="312" width="72.4" height="14" rx="3" class="c-mask"/>
-          <text x="405" y="322" class="t-backend" font-size="8" text-anchor="middle">stream events</text>
+          <text x="405" y="322" class="t-backend" font-size="8" text-anchor="middle">SSE /api/chat</text>
         </g>
-        <g data-detail="context" data-edge-from="agent" data-edge-to="openai" data-edge-label="model turns" data-edge-key="2" data-edge-id="model">
+        <g data-detail="context" data-edge-from="cli" data-edge-to="agent" data-edge-label="same events" data-edge-key="2" data-edge-id="cli-run">
+          <rect x="478.6" y="413" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="510" y="423" class="t-muted" font-size="8" text-anchor="middle">same events</text>
+        </g>
+        <g data-detail="context" data-edge-from="agent" data-edge-to="openai" data-edge-label="model turns" data-edge-key="3" data-edge-id="model">
           <rect x="478.6" y="280" width="62.8" height="14" rx="3" class="c-mask"/>
           <text x="510" y="290" class="t-muted" font-size="8" text-anchor="middle">model turns</text>
         </g>
-        <g data-detail="context" data-edge-from="agent" data-edge-to="tools" data-edge-label="tool calls" data-edge-key="3" data-edge-id="calls">
+        <g data-detail="context" data-edge-from="agent" data-edge-to="tools" data-edge-label="tool calls" data-edge-key="4" data-edge-id="calls">
           <rect x="591" y="312" width="58" height="14" rx="3" class="c-mask"/>
           <text x="620" y="322" class="t-backend" font-size="8" text-anchor="middle">tool calls</text>
         </g>
-        <g data-detail="context" data-edge-from="tools" data-edge-to="guard" data-edge-label="every Rule" data-edge-key="4" data-edge-id="check">
+        <g data-detail="context" data-edge-from="tools" data-edge-to="guard" data-edge-label="every Rule" data-edge-key="5" data-edge-id="check">
           <rect x="714" y="368" width="58" height="14" rx="3" class="c-mask"/>
           <text x="743" y="378" class="t-security" font-size="8" text-anchor="middle">every Rule</text>
         </g>
-        <g data-detail="context" data-edge-from="tools" data-edge-to="engine" data-edge-label="evaluate" data-edge-key="5" data-edge-id="evaluate">
+        <g data-detail="context" data-edge-from="tools" data-edge-to="engine" data-edge-label="evaluate" data-edge-key="6" data-edge-id="evaluate">
           <rect x="815.8" y="312" width="48.4" height="14" rx="3" class="c-mask"/>
           <text x="840" y="322" class="t-muted" font-size="8" text-anchor="middle">evaluate</text>
         </g>
-        <g data-detail="context" data-edge-from="engine" data-edge-to="data" data-edge-label="read" data-edge-key="6" data-edge-id="read">
+        <g data-detail="context" data-edge-from="engine" data-edge-to="data" data-edge-label="read" data-edge-key="7" data-edge-id="read">
           <rect x="935" y="407" width="30" height="14" rx="3" class="c-mask"/>
           <text x="950" y="417" class="t-muted" font-size="8" text-anchor="middle">read</text>
         </g>
@@ -5389,7 +5408,7 @@
         <ul>
           <li>&bull; One SDK Agent, instructions under 400 words</li>
           <li>&bull; Hard cap of 12 model turns</li>
-          <li>&bull; Streams tool calls, outputs and text</li>
+          <li>&bull; Same event stream to the UI (SSE) and the CLI</li>
         </ul>
       </div>
 
