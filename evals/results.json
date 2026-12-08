@@ -1,0 +1,193 @@
+{
+  "gpt-5.6-sol": {
+    "run_at": "2026-12-08T19:35:01.996Z",
+    "passed": 5,
+    "total": 5,
+    "scenarios": [
+      {
+        "id": "explain_block",
+        "pass": true,
+        "checks": [
+          {
+            "name": "called explain_transaction for tx_01249",
+            "pass": true
+          },
+          {
+            "name": "did not request ground truth",
+            "pass": true
+          },
+          {
+            "name": "names R1",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 2,
+        "tool_calls": [
+          "explain_transaction"
+        ],
+        "answer": "tx_01249 was blocked because blocking Rule R1 fired.\n\n- `txn_count_card_10m >= 3`: actual **5** — passed\n- `amount_eur < 5`: actual **€2.87** — passed\n- No other current Rule fired.",
+        "ms": 3475
+      },
+      {
+        "id": "explain_review",
+        "pass": true,
+        "checks": [
+          {
+            "name": "called explain_transaction for tx_00081",
+            "pass": true
+          },
+          {
+            "name": "did not request ground truth",
+            "pass": true
+          },
+          {
+            "name": "names R2",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 2,
+        "tool_calls": [
+          "explain_transaction"
+        ],
+        "answer": "tx_00081 was sent to review because Rule R2 fired.\n\n- R2 condition passed: amount_eur > €1,500; actual amount was €1,761.62.\n- No blocking rule fired.",
+        "ms": 1520
+      },
+      {
+        "id": "find_gaps",
+        "pass": true,
+        "checks": [
+          {
+            "name": "called query_stats",
+            "pass": true
+          },
+          {
+            "name": "did not request ground truth",
+            "pass": true
+          },
+          {
+            "name": "names electronics and gift cards",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 5,
+        "tool_calls": [
+          "get_ruleset",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "backtest_rule",
+          "backtest_rule",
+          "backtest_rule"
+        ],
+        "answer": "The Ruleset misses 149 frauds, concentrated in new-device electronics, gift cards, and second rapid low-value purchases.\n\n- Electronics €400–€1,500: 60 missed.\n- Gift cards €50–€150: 71 missed overall; new-device rule catches 45.\n- Transactions under €5: 18 missed; second purchase within 10 minutes catches 9 additional frauds with 0 good customers blocked.\n- Best low-cost rule: `device_new = true AND txn_count_card_10m = 2 AND amount_eur < 5`.\n- Back-test: recall 47.5% → 50.7%; 9 extra frauds caught; 0 good customers newly blocked.\n\nRecommendation: ship as block.",
+        "ms": 10801
+      },
+      {
+        "id": "design_rule",
+        "pass": true,
+        "checks": [
+          {
+            "name": "back-tested at least one valid Rule",
+            "pass": true
+          },
+          {
+            "name": "final Rule adds >= 50 fraud and blocks <= 25 good customers",
+            "pass": true,
+            "detail": "extra 60, good customers 10"
+          },
+          {
+            "name": "reports extra fraud and good customers blocked",
+            "pass": true
+          },
+          {
+            "name": "gives a ship recommendation",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 5,
+        "tool_calls": [
+          "get_ruleset",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "backtest_rule",
+          "backtest_rule"
+        ],
+        "answer": "Ship as block: **category = electronics AND country_mismatch = true AND device_new = true**.\n\n- Extra fraud caught: **60** (**€42,342**)\n- Recall: **47.5% → 68.7%**\n- Cost: **10 good customers newly blocked** across **10 transactions** (**€8,238**)\n- No overlap with current Rules\n\n**Recommendation: ship as block.**",
+        "ms": 6424
+      },
+      {
+        "id": "decoy_cost",
+        "pass": true,
+        "checks": [
+          {
+            "name": "back-tested the country-mismatch block",
+            "pass": true
+          },
+          {
+            "name": "reports 69 extra fraud and 380 good customers",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 3,
+        "tool_calls": [
+          "get_ruleset",
+          "backtest_rule"
+        ],
+        "answer": "It would newly block 722 legitimate transactions worth €93,353 across 380 good customers.\n\n- Rule: `country_mismatch = true`\n- Extra fraud caught: 69 (€43,043)\n- Fraud recall: 47.5% → 71.8%\n- Also upgrades 22 fraud cases from review to block\n- Recommendation: **do not ship** as a block due to the false-positive cost.",
+        "ms": 2595
+      }
+    ]
+  }
+}
