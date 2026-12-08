@@ -1,9 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { generateTransactions, loadTransactions } from "../../src/data/seed.ts";
 import { CURRENT_RULES, evaluate, validateRule } from "../../src/engine/rules.ts";
 import type { PlantedPattern, Transaction } from "../../src/data/types.ts";
@@ -13,9 +10,24 @@ const byPattern = (p: PlantedPattern): Transaction[] => txs.filter((t) => t.plan
 const caught = (list: Transaction[]): number =>
   list.filter((t) => evaluate(t, CURRENT_RULES).outcome !== "approve").length;
 
-test("generation is deterministic for the fixed seed", () => {
-  const hash = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
-  assert.equal(hash(generateTransactions()), hash(txs));
+// Golden values: evals, chips and DESIGN.md reference these. A change here means re-checking all three.
+const GOLDEN_SHA256 = "302bd8eea8006576c82d45b4a4fc64fcadeffeaf08611577357cb792c2a15a56";
+test("generation matches the pinned golden dataset", () => {
+  const counts = Object.fromEntries(
+    [...Map.groupBy(txs, (t) => t.planted_pattern ?? "none")].map(([k, v]) => [k, v.length]),
+  );
+  assert.deepEqual(
+    { total: txs.length, fraud: txs.filter((t) => t.is_fraud).length, ...counts },
+    { total: 19_994, fraud: 284, none: 19_280, card_testing: 153, account_takeover: 60, gift_card_burst: 71, frequent_traveller: 430 },
+  );
+  assert.equal(createHash("sha256").update(JSON.stringify(txs)).digest("hex"), GOLDEN_SHA256);
+});
+
+test("IDs do not reveal ground truth", () => {
+  const idShape = (t: Transaction) => [t.customer_id.replace(/\d+/g, "N"), t.card_id.replace(/\d+/g, "N")].join("|");
+  const fraudShapes = new Set(txs.filter((t) => t.is_fraud).map(idShape));
+  const legitShapes = new Set(txs.filter((t) => !t.is_fraud).map(idShape));
+  for (const shape of fraudShapes) assert.ok(legitShapes.has(shape), `ID shape ${shape} only occurs on fraud`);
 });
 
 test("about 20k transactions over 28 days with 1-2% fraud", () => {
@@ -66,6 +78,18 @@ test("validateRule accepts a good rule and returns errors as data for bad ones",
   });
   assert.equal(good.ok, true);
 
+  // The validated Rule is rebuilt: no caller keys survive, and it cannot reuse a live Rule's id.
+  const rebuilt = validateRule({
+    id: "R1",
+    junk: 1,
+    action: "review",
+    conditions: [{ field: "ip_country", op: "in", value: ["ES", "TR"], extra: "x" }],
+  });
+  assert.deepEqual(rebuilt, {
+    ok: true,
+    rule: { id: "candidate", name: "candidate", action: "review", conditions: [{ field: "ip_country", op: "in", value: ["ES", "TR"] }] },
+  });
+
   const cases: [unknown, RegExp][] = [
     [{ action: "block", conditions: [] }, /at least one condition/],
     [{ action: "ban", conditions: [{ field: "amount_eur", op: "gt", value: 1 }] }, /action/],
@@ -73,6 +97,10 @@ test("validateRule accepts a good rule and returns errors as data for bad ones",
     [{ action: "block", conditions: [{ field: "amount_eur", op: "in", value: [1] }] }, /op "in" is not valid/],
     [{ action: "block", conditions: [{ field: "amount_eur", op: "gt", value: "1" }] }, /number/],
     [{ action: "block", conditions: [{ field: "category", op: "eq", value: "pharmacy" }] }, /pharmacy.*electronics/],
+    [{ action: "block", conditions: [{ field: "ip_country", op: "eq", value: "ZZ" }] }, /ZZ.*ES/],
+    [{ action: "block", conditions: [{ field: "constructor", op: "eq", value: 1 }] }, /unknown field "constructor"/],
+    [{ action: "block", conditions: [{ field: "__proto__", op: "eq", value: 1 }] }, /unknown field "__proto__"/],
+    [{ action: "block", conditions: [{ field: "toString", op: "eq", value: 1 }] }, /unknown field "toString"/],
     ["not a rule", /object/],
   ];
   for (const [input, message] of cases) {
@@ -91,17 +119,18 @@ test("CURRENT_RULES is frozen (tools are read-only)", () => {
   });
 });
 
-test("loadTransactions generates the file when missing, then reads the same data", () => {
-  const dir = mkdtempSync(join(tmpdir(), "frc-"));
-  try {
-    const path = join(dir, "transactions.json");
-    const first = loadTransactions(path);
-    assert.ok(existsSync(path));
-    const second = loadTransactions(path);
-    assert.equal(second.length, first.length);
-    assert.deepEqual(second[123], first[123]);
-    assert.ok(Object.isFrozen(second[0]));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+test("evaluate: block beats review, and neq / in work on countries", () => {
+  const tx = txs.find((t) => t.country_mismatch && t.card_country === "ES")!;
+  const rule = (id: string, action: "review" | "block", field: "ip_country" | "card_country", op: "neq" | "in", value: string | string[]) =>
+    ({ id, name: id, action, conditions: [{ field, op, value }] });
+  const both = evaluate(tx, [rule("a", "review", "ip_country", "neq", "ES"), rule("b", "block", "card_country", "in", ["ES"])]);
+  assert.equal(both.outcome, "block");
+  assert.deepEqual(both.fired.map((f) => f.rule_id), ["a", "b"]);
+  assert.equal(evaluate(tx, [rule("c", "block", "card_country", "neq", "ES")]).outcome, "approve");
+});
+
+test("loadTransactions returns the generator's data, frozen", () => {
+  const loaded = loadTransactions();
+  assert.deepEqual(loaded, txs);
+  assert.ok(Object.isFrozen(loaded) && Object.isFrozen(loaded[0]));
 });

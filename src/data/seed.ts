@@ -4,12 +4,12 @@
 //   account_takeover  old account, new device, foreign IP, electronics 400-1499 EUR. CURRENT_RULES misses it.
 //   gift_card_burst   existing card, 4-6 gift cards of 50-150 EUR at night, 6-9 min apart. Missed.
 //   frequent_traveller  legitimate decoy: foreign IP on half their purchases, a few new-device electronics.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type Category, type PlantedPattern, type Transaction } from "./types.ts";
+import { COUNTRIES, type Category, type PlantedPattern, type Transaction } from "./types.ts";
 
 export const SEED = 42;
-export const DEFAULT_PATH = "data/transactions.json";
+const INSPECT_PATH = "data/transactions.json";
 const START = Date.UTC(2026, 10, 9); // Mon 9 Nov 2026
 const DAYS = 28;
 const DAY_MS = 86_400_000;
@@ -23,7 +23,6 @@ const N_CARD_TESTING_ATTACKS = 20;
 const N_ACCOUNT_TAKEOVER = 60;
 const N_GIFT_CARD_BURSTS = 15;
 
-const COUNTRIES = ["ES", "TR", "GB", "DE", "FR", "IT", "NL", "US", "BR", "NG"] as const;
 const HOME_WEIGHTS = [40, 25, 15, 10, 10, 0, 0, 0, 0, 0];
 const HOUR_WEIGHTS = [1, 0.5, 0.3, 0.3, 0.3, 0.5, 1, 2, 3, 4, 5, 5, 6, 5, 5, 5, 5, 6, 7, 7, 6, 4, 3, 2];
 const CATEGORY_WEIGHTS: Record<Category, number> = {
@@ -150,13 +149,15 @@ export const generateTransactions = (seed: number = SEED): Transaction[] => {
   }
 
   // card_testing: a fresh account adds a fresh card and probes it with tiny purchases.
+  // IDs continue the normal sequence so they reveal nothing about the label.
   for (let a = 0; a < N_CARD_TESTING_ATTACKS; a++) {
     const day = int(0, DAYS - 1);
+    const n = String(N_CUSTOMERS + a + 1).padStart(4, "0");
     const attacker: Customer = {
-      id: `cus_x${String(a + 1).padStart(3, "0")}`,
+      id: `cus_${n}`,
       home: pick(COUNTRIES),
       createdDay: day,
-      cards: [{ id: `card_x${String(a + 1).padStart(3, "0")}`, createdDay: day }],
+      cards: [{ id: `card_${n}_1`, createdDay: day }],
       traveller: false,
     };
     const ip = chance(0.5) ? foreign(attacker.home) : attacker.home;
@@ -207,7 +208,7 @@ export const generateTransactions = (seed: number = SEED): Transaction[] => {
 };
 
 const finalize = (drafts: Draft[]): Transaction[] => {
-  const sorted = [...drafts].sort((a, b) => a.at - b.at || a.card_id.localeCompare(b.card_id));
+  const sorted = [...drafts].sort((a, b) => a.at - b.at || (a.card_id < b.card_id ? -1 : a.card_id > b.card_id ? 1 : 0));
   // Velocity: transactions on the same card in the 10 minutes up to and including this one.
   const velocity = new Map<Draft, number>();
   for (const list of Map.groupBy(sorted, (d) => d.card_id).values()) {
@@ -234,27 +235,25 @@ const finalize = (drafts: Draft[]): Transaction[] => {
       card_age_days: Math.max(0, Math.floor(day - cardCreatedDay)),
       account_age_days: Math.max(0, Math.floor(day - accountCreatedDay)),
       hour: new Date(at).getUTCHours(),
-      txn_count_card_10m: velocity.get(sorted[i]!) ?? 1,
+      txn_count_card_10m: velocity.get(sorted[i]!)!,
       is_fraud: d.is_fraud,
       planted_pattern: d.planted_pattern as PlantedPattern | null,
     };
   });
 };
 
-// Reads the dataset, generating it on first run. Rows are frozen: nothing may mutate history.
-export const loadTransactions = (path: string = DEFAULT_PATH): readonly Transaction[] => {
-  if (!existsSync(path)) {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify(generateTransactions()));
-  }
-  const rows = JSON.parse(readFileSync(path, "utf8")) as Transaction[];
+// The dataset, built in memory on every load (about 0.1 s) so it can never be stale.
+// Rows are frozen: nothing may mutate history.
+export const loadTransactions = (): readonly Transaction[] => {
+  const rows = generateTransactions();
   for (const row of rows) Object.freeze(row);
   return Object.freeze(rows);
 };
 
-if (import.meta.main) {
+// `npm run seed` writes a copy for inspection only; nothing reads it back.
+if (import.meta.filename === process.argv[1]) {
   const rows = generateTransactions();
-  mkdirSync(dirname(DEFAULT_PATH), { recursive: true });
-  writeFileSync(DEFAULT_PATH, JSON.stringify(rows));
-  console.log(`wrote ${rows.length} transactions to ${DEFAULT_PATH}`);
+  mkdirSync(dirname(INSPECT_PATH), { recursive: true });
+  writeFileSync(INSPECT_PATH, JSON.stringify(rows, null, 1));
+  console.log(`wrote ${rows.length} transactions to ${INSPECT_PATH}`);
 }

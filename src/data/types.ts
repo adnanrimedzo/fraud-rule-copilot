@@ -11,6 +11,9 @@ export const CATEGORIES = [
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
+// Every country that occurs in the data (home, card, IP or merchant).
+export const COUNTRIES = ["ES", "TR", "GB", "DE", "FR", "IT", "NL", "US", "BR", "NG"] as const;
+
 // Ground-truth label of how a Transaction was generated. "frequent_traveller" is a legitimate decoy.
 export type PlantedPattern = "card_testing" | "account_takeover" | "gift_card_burst" | "frequent_traveller";
 
@@ -30,7 +33,8 @@ export interface Transaction {
   account_age_days: number;
   hour: number; // 0-23, UTC treated as local time
   txn_count_card_10m: number; // transactions on this card in the 10 minutes up to and including this one
-  // Ground truth. Must reach the model only via explain_transaction(include_outcome=true) or back-test aggregates.
+  // Ground truth. is_fraud reaches the model only via explain_transaction(include_outcome=true)
+  // or back-test aggregates. planted_pattern never reaches the model: it is for tests and evals only.
   is_fraud: boolean;
   planted_pattern: PlantedPattern | null;
 }

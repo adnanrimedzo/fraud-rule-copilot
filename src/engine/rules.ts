@@ -1,5 +1,6 @@
 import {
   CATEGORIES,
+  COUNTRIES,
   FIELD_TYPES,
   type Action,
   type Condition,
@@ -108,7 +109,9 @@ const checkValue = (field: Field, op: Op, value: unknown): string | null => {
   if (type === "number") return typeof value === "number" && Number.isFinite(value) ? null : `${field}: value must be a number`;
   if (type === "boolean") return typeof value === "boolean" ? null : `${field}: value must be true or false`;
   if (type === "country")
-    return typeof value === "string" && /^[A-Z]{2}$/.test(value) ? null : `${field}: value must be a 2-letter country code like "ES"`;
+    return typeof value === "string" && (COUNTRIES as readonly string[]).includes(value)
+      ? null
+      : `${field}: no country "${String(value)}" in the data; valid countries are ${COUNTRIES.join(", ")}`;
   return typeof value === "string" && (CATEGORIES as readonly string[]).includes(value)
     ? null
     : `category: no category "${String(value)}"; valid categories are ${CATEGORIES.join(", ")}`;
@@ -128,7 +131,7 @@ export const validateRule = (input: unknown): { ok: true; rule: Rule } | { ok: f
         errors.push("each condition must be an object with field, op, value");
         continue;
       }
-      if (typeof c.field !== "string" || !(c.field in FIELD_TYPES)) {
+      if (typeof c.field !== "string" || !Object.hasOwn(FIELD_TYPES, c.field)) {
         errors.push(`unknown field "${String(c.field)}"; valid fields are ${Object.keys(FIELD_TYPES).join(", ")}`);
         continue;
       }
@@ -143,12 +146,13 @@ export const validateRule = (input: unknown): { ok: true; rule: Rule } | { ok: f
     }
   }
   if (errors.length > 0) return { ok: false, errors };
+  // Rebuilt from checked parts only: no caller keys survive, and the id never collides with a live Rule.
   return {
     ok: true,
     rule: {
-      id: typeof input.id === "string" ? input.id : "candidate",
+      id: "candidate",
       name: typeof input.name === "string" ? input.name : "candidate",
-      conditions: conditions as Condition[],
+      conditions: (conditions as Condition[]).map(({ field, op, value }) => ({ field, op, value })),
       action: action as Action,
     },
   };

@@ -11,5 +11,5 @@ Requires Node 22 or later.
 npm install
 npm test           # end-to-end tests, no API key needed
 npm run typecheck
-npm run seed       # optional: data/transactions.json is also generated on first load
+npm run seed       # optional: writes data/transactions.json for inspection
 ```
