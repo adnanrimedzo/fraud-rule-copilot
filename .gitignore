@@ -4,3 +4,4 @@ data/transactions.json
 web/dist/
 .idea
 .deepeval/
+.claude/

@@ -41,5 +41,6 @@
     "deepeval": {
       "@openai/agents": "$@openai/agents"
     }
-  }
+  },
+  "license": "MIT"
 }
