@@ -22,11 +22,14 @@ export interface ScenarioResult {
 // Runs one Scenario prompt through the real agent and records what it did. Errors propagate.
 export const traceScenario = async (scenario: Scenario, model: string | Model): Promise<Trace> => {
   const trace: Trace = { prompt: scenario.prompt, calls: [], answer: "", turns: 0, stopped_at_turn_cap: false };
+  const ids: string[] = []; // call ids, parallel to trace.calls, to pair each output with its call
   for await (const e of runAgent(scenario.prompt, { model, signal: AbortSignal.timeout(SCENARIO_TIMEOUT_MS) })) {
-    if (e.type === "tool_call") trace.calls.push({ name: e.name, args: JSON.parse(e.arguments), output: undefined });
-    else if (e.type === "tool_output") {
-      const pending = trace.calls.find((c) => c.name === e.name && c.output === undefined);
-      if (pending) pending.output = e.output;
+    if (e.type === "tool_call") {
+      ids.push(e.id);
+      trace.calls.push({ name: e.name, args: JSON.parse(e.arguments), output: undefined });
+    } else if (e.type === "tool_output") {
+      const call = trace.calls[ids.indexOf(e.id)];
+      if (call) call.output = e.output;
     } else if (e.type === "done") {
       trace.answer = e.output;
       trace.turns = e.turns;

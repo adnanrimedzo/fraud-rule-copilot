@@ -9,8 +9,8 @@ import { makeTools } from "./tools/index.ts";
 export const MAX_TURNS = 12;
 
 export type AgentEvent =
-  | { type: "tool_call"; name: string; arguments: string }
-  | { type: "tool_output"; name: string; output: unknown }
+  | { type: "tool_call"; id: string; name: string; arguments: string }
+  | { type: "tool_output"; id: string; name: string; output: unknown }
   | { type: "text"; delta: string }
   | { type: "done"; output: string; turns: number; stopped_at_turn_cap: boolean };
 
@@ -36,12 +36,14 @@ export async function* runAgent(
         yield { type: "text", delta: event.data.delta };
       } else if (event.type === "run_item_stream_event" && event.item.type === "tool_call_item") {
         const raw = event.item.rawItem;
-        if (raw.type === "function_call") yield { type: "tool_call", name: raw.name, arguments: raw.arguments };
+        if (raw.type === "function_call") yield { type: "tool_call", id: raw.callId, name: raw.name, arguments: raw.arguments };
       } else if (event.type === "run_item_stream_event" && event.item.type === "tool_call_output_item") {
         const raw = event.item.rawItem;
-        if (raw.type === "function_call_result") yield { type: "tool_output", name: raw.name, output: event.item.output };
+        if (raw.type === "function_call_result") yield { type: "tool_output", id: raw.callId, name: raw.name, output: event.item.output };
       }
     }
+    // The SDK ends the stream quietly on abort; surface it so a timeout is never an empty "answer".
+    if (options.signal?.aborted) throw options.signal.reason ?? new Error("run aborted");
     await result.completed;
   } catch (error) {
     // The cap is an expected outcome, shown to the user; anything else is a real failure and propagates.

@@ -21,7 +21,7 @@ Copy `.env.example` to `.env`, set `OPENAI_API_KEY` (the model IDs are pre-fille
 npm start          # builds the UI, then serves it on http://localhost:3000
 ```
 
-The five chips are five of the eval Scenarios; the sixth, "How much fraud do we see in pharmacy purchases?", is typed by hand and must get an honest "there is no pharmacy category". Tool calls appear as collapsible cards; every back-test appears as a ledger card: extra fraud caught, recall before and after, and the good customers it would newly block.
+The five chips are five of the eval Scenarios; the sixth, "How much fraud do we see in pharmacy purchases?", is typed by hand and must get an honest "there is no pharmacy category". A Stop button ends a running answer. Tool calls appear as collapsible cards; every back-test appears as a ledger card: extra fraud caught, recall before and after, and the good customers it would newly block.
 
 ## CLI
 To ask the agent from a terminal, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and `OPENAI_MODEL`, then:
@@ -59,7 +59,7 @@ Through DeepEval, gpt-5.6-sol also scored 6/6 on both metrics (Scenario criteria
 
 Luna's one failure was the eval, not the model: it proposed a review Rule (+60 fraud, 10 good Transactions newly reviewed, none blocked) and reported that cost correctly, but the criterion only accepted a block Rule's "good customers blocked" figure. The criterion was fixed and that exact answer is now a test; the table keeps the run as recorded. Two such criterion bugs were found by live runs (`DESIGN.md`, trade-off log).
 
-Sol is the demo model: same quality on these Scenarios, and it chose block Rules where Luna chose review. Luna lists at about a tenth of Terra's price, so it is the candidate for high-volume use once the comparison runs on more Scenarios.
+Sol is the demo model: same quality on these Scenarios, and it chose block Rules where Luna chose review. OpenAI lists Luna at $0.20 per million input tokens and $1.20 per million output tokens (developers.openai.com/api/docs/models/gpt-5.6-luna, December 2026), so it is the candidate for high-volume use once the comparison runs on more Scenarios.
 
 Fresh clone to serving UI (`git clone`, `npm ci`, build, start) took 6 s on a warm npm cache; the clone also passed typecheck, all tests and the DeepEval smoke run.
 

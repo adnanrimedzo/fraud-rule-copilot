@@ -1,6 +1,6 @@
 // npm start: serves the built web UI and POST /api/chat, which streams one agent run as SSE.
-import { createServer, type IncomingMessage } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import type { Model } from "@openai/agents";
 import { runAgent } from "./agent.ts";
@@ -20,8 +20,8 @@ const readBody = async (req: IncomingMessage): Promise<string> => {
   return body;
 };
 
-export const createAppServer = (options: { model: string | Model; staticDir: string }) =>
-  createServer(async (req, res) => {
+const handle = (options: { model: string | Model; staticDir: string }) =>
+  async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
 
     if (req.method === "POST" && url.pathname === "/api/chat") {
@@ -44,10 +44,12 @@ export const createAppServer = (options: { model: string | Model; staticDir: str
           res.write(encodeEvent(event));
         }
       } catch (error) {
+        // The browser left: nobody to tell, and the run was stopped on purpose.
+        if (abort.signal.aborted) return;
         // Shown in the chat as the answer; also logged, so a failure is never silent.
         const message = error instanceof Error ? error.message : String(error);
         console.error(`agent run failed: ${message}`);
-        if (!res.writableEnded) res.write(encodeEvent({ type: "error", message }));
+        res.write(encodeEvent({ type: "error", message }));
       }
       res.end();
       return;
@@ -60,7 +62,7 @@ export const createAppServer = (options: { model: string | Model; staticDir: str
         return;
       }
       const file = resolve(root, `.${url.pathname === "/" ? "/index.html" : url.pathname}`);
-      if (!file.startsWith(root + sep) || !existsSync(file)) {
+      if (!file.startsWith(root + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
         res.writeHead(404).end();
         return;
       }
@@ -69,7 +71,19 @@ export const createAppServer = (options: { model: string | Model; staticDir: str
     }
 
     res.writeHead(405).end();
+  };
+
+// Any unexpected exception becomes a logged 500 for that request; it never takes the server down.
+export const createAppServer = (options: { model: string | Model; staticDir: string }) => {
+  const handler = handle(options);
+  return createServer((req, res) => {
+    handler(req, res).catch((error: unknown) => {
+      console.error(`request failed: ${req.method} ${req.url}: ${error instanceof Error ? error.message : String(error)}`);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
   });
+};
 
 if (import.meta.filename === process.argv[1]) {
   const model = process.env.OPENAI_MODEL;

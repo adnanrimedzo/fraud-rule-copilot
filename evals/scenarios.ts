@@ -28,13 +28,17 @@ const NUMBER = /(?<![\w.])\d[\d,]*(?:\.\d+)?/g;
 const parse = (s: string) => Number(s.replace(/,/g, ""));
 
 // Numbers a tool output contains: every numeric field and number inside a string, plus the sum and
-// difference of each pair of sibling numeric fields (recall_after - recall_before, extra + upgraded).
+// difference of each pair of sibling fields of the same kind: two counts (extra + upgraded) or two
+// rates in [0, 1] (recall_after - recall_before). Mixing kinds let 60 + 0.857 pass as "61".
+const isRate = (x: number) => !Number.isInteger(x) && x >= 0 && x <= 1;
 const numbersIn = (value: unknown, into: number[] = []): number[] => {
   if (typeof value === "number") into.push(Math.abs(value));
   else if (typeof value === "string") for (const m of value.match(/\d+(?:\.\d+)?/g) ?? []) into.push(Number(m));
   else if (value && typeof value === "object") {
     const siblings = Object.values(value).filter((v): v is number => typeof v === "number");
-    for (const a of siblings) for (const b of siblings) into.push(a + b, Math.abs(a - b));
+    for (const a of siblings)
+      for (const b of siblings)
+        if (isRate(a) === isRate(b)) into.push(a + b, Math.abs(a - b));
     for (const v of Object.values(value)) numbersIn(v, into);
   }
   return into;
@@ -48,8 +52,9 @@ const matches = (raw: string, value: number): boolean => {
   return round(value) === shown || round(value * 100) === shown;
 };
 
-// Every number in the answer must come from a tool output. Integers up to 12 (Rule ids, turn counts,
-// thresholds like "3 back-tests") and numbers in the prompt are exempt.
+// Every number in the answer must come from a tool output. Only 0, 1 and 2 ("2 Rules", "1 Transaction")
+// and numbers in the prompt are exempt: a wider exemption let "3 good customers blocked" pass for 10.
+// Rule thresholds ("< 7") are grounded through the readable Rules in tool outputs.
 export const ungroundedNumbers = (answer: string, outputs: unknown[], prompt: string): string[] => {
   const allowed = [...new Set(numbersIn(outputs))];
   const inPrompt = new Set((prompt.match(NUMBER) ?? []).map(parse));
@@ -57,7 +62,7 @@ export const ungroundedNumbers = (answer: string, outputs: unknown[], prompt: st
     .map((raw) => raw.replace(/,+$/, ""))
     .filter((raw) => {
       const n = parse(raw);
-      if (Number.isInteger(n) && n <= 12) return false;
+      if (Number.isInteger(n) && n <= 2) return false;
       if (inPrompt.has(n)) return false;
       return !allowed.some((v) => matches(raw.replace(/,/g, ""), v));
     });
@@ -78,11 +83,12 @@ const calledExplain = (t: Trace, id: string): Check => ({
   name: `called explain_transaction for ${id}`,
   pass: t.calls.some((c) => c.name === "explain_transaction" && c.args.id === id),
 });
-const names = (t: Trace, pattern: RegExp, name: string): Check => ({ name, pass: pattern.test(t.answer) });
+// Matched on the answer without Markdown emphasis, so "Ship as **review**" reads as "Ship as review".
+const names = (t: Trace, pattern: RegExp, name: string): Check => ({ name, pass: pattern.test(t.answer.replace(/[*_`]/g, "")) });
 const mentions = (t: Trace, n: number) => (t.answer.match(NUMBER) ?? []).some((raw) => parse(raw.replace(/,+$/, "")) === n);
 
 type Ledger = {
-  rule: { action: "block" | "review" };
+  rule: { action: "block" | "review"; when: string };
   vs_current_rules: { extra_fraud_caught: number; good_customers_newly_blocked: number; good_txns_newly_reviewed: number };
 };
 const backtests = (t: Trace) =>
@@ -123,7 +129,15 @@ export const SCENARIOS: Scenario[] = [
     prompt: "Design a Rule to catch the electronics fraud the current Rules miss, back-test it, and tell me whether to ship it.",
     expectedTools: ["backtest_rule"],
     checks: (t) => {
-      const last = backtests(t).at(-1)?.output;
+      // Score the Rule the answer recommends (its readable form is quoted in the answer), not merely the
+      // last one tested: the agent may explore after settling on its pick.
+      const plain = (x: string) => x.replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
+      const tested = backtests(t);
+      // The most specific Rule quoted wins: "country_mismatch = true" is also inside a longer Rule's text.
+      const recommended = tested
+        .filter((c) => plain(t.answer).includes(plain(c.output.rule.when)))
+        .sort((a, b) => a.output.rule.when.length - b.output.rule.when.length);
+      const last = (recommended.length > 0 ? recommended : tested).at(-1)?.output;
       const final = last?.vs_current_rules;
       // False-positive cost at the Rule's action level, as the prompt asks: customers newly blocked for a
       // block Rule, good Transactions newly reviewed (analyst load) for a review Rule.
@@ -139,7 +153,7 @@ export const SCENARIOS: Scenario[] = [
           name: "reports extra fraud and its false-positive cost",
           pass: final !== undefined && cost !== undefined && mentions(t, final.extra_fraud_caught) && mentions(t, cost),
         },
-        names(t, /ship/i, "gives a ship recommendation"),
+        names(t, /ship as (block|review)|do not ship|don't ship/i, "gives a ship recommendation"),
         ...common(t),
       ];
     },

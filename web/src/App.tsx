@@ -109,10 +109,12 @@ type Ledger = {
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 // The innovation, made visible: what adding this Rule to the current Rules would change.
-const BacktestLedger = makeAssistantToolUI<{ rule?: { name?: string } }, Ledger>({
+const BacktestLedger = makeAssistantToolUI<{ rule?: { name?: string } }, Ledger | string>({
   toolName: "backtest_rule",
   render: ({ args, argsText, result }) => {
     if (!result) return <div className="ledger pending">Back-testing {args.rule?.name ?? "Rule"}...</div>;
+    // A string result is the SDK's "invalid arguments" message or "no result: the run ended first".
+    if (typeof result === "string") return <div className="ledger bad">{args.rule?.name ?? "Rule"}: {result}</div>;
     if (result.error) return <div className="ledger bad">Invalid Rule: {result.errors?.join("; ")}</div>;
     const d = result.vs_current_rules;
     return (
@@ -185,6 +187,7 @@ export const App = () => {
         <ComposerPrimitive.Root className="composer">
           <ComposerPrimitive.Input placeholder="Ask about a Transaction or a Rule..." className="input" rows={1} />
           <ComposerPrimitive.Send className="send">Ask</ComposerPrimitive.Send>
+          <ComposerPrimitive.Cancel className="cancel">Stop</ComposerPrimitive.Cancel>
         </ComposerPrimitive.Root>
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -25,6 +25,7 @@ const withServer = async (model: ScriptedModel, staticDir: string, fn: (base: st
 const staticDir = () => {
   const dir = mkdtempSync(join(tmpdir(), "frc-web-"));
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>copilot</title>");
+  mkdirSync(join(dir, "assets"));
   return dir;
 };
 const chat = async (base: string, body: unknown) => {
@@ -33,13 +34,13 @@ const chat = async (base: string, body: unknown) => {
 };
 
 test("parseSSE reassembles events split across chunks", () => {
-  const wire = encodeEvent({ type: "text", delta: "hello" }) + encodeEvent({ type: "tool_call", name: "get_ruleset", arguments: "{}" });
+  const wire = encodeEvent({ type: "text", delta: "hello" }) + encodeEvent({ type: "tool_call", id: "c1", name: "get_ruleset", arguments: "{}" });
   const first = parseSSE(wire.slice(0, 20));
   assert.deepEqual(first.events, []);
   const second = parseSSE(first.rest + wire.slice(20));
   assert.deepEqual(second.events, [
     { type: "text", delta: "hello" },
-    { type: "tool_call", name: "get_ruleset", arguments: "{}" },
+    { type: "tool_call", id: "c1", name: "get_ruleset", arguments: "{}" },
   ]);
   assert.equal(second.rest, "");
 });
@@ -87,6 +88,9 @@ test("bad requests and static files", async () => {
       assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
       assert.match(await page.text(), /copilot/);
       assert.equal((await fetch(`${base}/../package.json`)).status, 404);
+      // A directory path must not crash the server (it used to throw EISDIR and exit).
+      assert.equal((await fetch(`${base}/assets/`)).status, 404);
+      assert.equal((await fetch(`${base}/`)).status, 200, "server still up");
     });
     await withServer(new ScriptedModel([]), join(dir, "missing"), async (base) => {
       const page = await fetch(`${base}/`);
@@ -101,8 +105,8 @@ test("bad requests and static files", async () => {
 test("the UI turns stream events into ordered message parts with tool results attached", () => {
   const events: StreamEvent[] = [
     { type: "text", delta: "Checking" },
-    { type: "tool_call", name: "backtest_rule", arguments: '{"rule":{"name":"x"}}' },
-    { type: "tool_output", name: "backtest_rule", output: { vs_current_rules: { extra_fraud_caught: 59 } } },
+    { type: "tool_call", id: "c7", name: "backtest_rule", arguments: '{"rule":{"name":"x"}}' },
+    { type: "tool_output", id: "c7", name: "backtest_rule", output: { vs_current_rules: { extra_fraud_caught: 59 } } },
     { type: "text", delta: "Ship " },
     { type: "text", delta: "it." },
     { type: "done", output: "Ship it.", turns: 3, stopped_at_turn_cap: false },
@@ -112,7 +116,7 @@ test("the UI turns stream events into ordered message parts with tool results at
     { type: "text", text: "Checking" },
     {
       type: "tool-call",
-      toolCallId: "call-1",
+      toolCallId: "c7",
       toolName: "backtest_rule",
       args: { rule: { name: "x" } },
       argsText: '{"rule":{"name":"x"}}',
@@ -124,4 +128,19 @@ test("the UI turns stream events into ordered message parts with tool results at
   assert.deepEqual(capped, [{ type: "text", text: "Stopped at the 12-turn cap." }]);
   const failed = applyEvent([], { type: "error", message: "403" });
   assert.deepEqual(failed, [{ type: "text", text: "Error: 403" }]);
+});
+
+test("parts: same-name calls pair by id, bad arguments do not break the stream, failed runs close open calls", () => {
+  const events: StreamEvent[] = [
+    { type: "tool_call", id: "a", name: "query_stats", arguments: '{"group_by":"hour"}' },
+    { type: "tool_call", id: "b", name: "query_stats", arguments: "{not json" },
+    { type: "tool_output", id: "b", name: "query_stats", output: "second" },
+    { type: "error", message: "timeout" },
+  ];
+  const parts = events.reduce<Part[]>(applyEvent, []);
+  assert.deepEqual(parts, [
+    { type: "tool-call", toolCallId: "a", toolName: "query_stats", args: { group_by: "hour" }, argsText: '{"group_by":"hour"}', result: "no result: the run ended first" },
+    { type: "tool-call", toolCallId: "b", toolName: "query_stats", args: {}, argsText: "{not json", result: "second" },
+    { type: "text", text: "Error: timeout" },
+  ]);
 });

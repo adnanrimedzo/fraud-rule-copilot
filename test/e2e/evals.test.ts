@@ -39,8 +39,23 @@ test("the explain scenarios still point at a blocked and a reviewed Transaction"
 test("number grounding: formats, percentages and differences of tool values pass; invented numbers fail", () => {
   const outputs = [{ recall_before: 0.475, recall_after: 0.683, extra: 59, eur: 41_942 }, { text: "amount_eur > 1500" }];
   assert.deepEqual(ungroundedNumbers("Recall 47.5% to 68.3% (+20.8 points), +59 fraud worth EUR 41,942; R4 and tx_00471.", outputs, ""), []);
-  assert.deepEqual(ungroundedNumbers("Threshold 1,500 EUR, 3 back-tests.", outputs, ""), []);
+  assert.deepEqual(ungroundedNumbers("Threshold 1,500 EUR, 2 back-tests.", outputs, ""), []);
+  // Small counts are checked too: "3" is not in these outputs.
+  assert.deepEqual(ungroundedNumbers("It blocks 3 good customers.", outputs, ""), ["3"]);
   assert.deepEqual(ungroundedNumbers("It would catch 75 frauds and 1,234 EUR.", outputs, ""), ["75", "1,234"]);
+  // Off-by-one inventions used to pass because counts were added to fractions (60 + 0.857 rounds to 61).
+  const rule = {
+    name: "x",
+    action: "block",
+    conditions: [
+      { field: "category", op: "eq", value: "electronics" },
+      { field: "device_new", op: "eq", value: true },
+      { field: "country_mismatch", op: "eq", value: true },
+    ],
+  };
+  const real = [getRuleset(), backtestRule(txs, { rule })];
+  assert.deepEqual(ungroundedNumbers("catches 61 extra fraud, blocks 11 good customers", real, ""), ["61", "11"]);
+  assert.deepEqual(ungroundedNumbers("catches 60 extra fraud, blocks 10 good customers, recall 47.5% to 68.7% (+21.2 points)", real, ""), []);
 });
 
 test("explain_block: passes on a correct answer, fails on a wrong tool or a peek at ground truth", () => {
@@ -111,6 +126,29 @@ test("design_rule: a review Rule is costed by Transactions newly reviewed, not c
   const d = (floodCall.output as { vs_current_rules: { extra_fraud_caught: number; good_txns_newly_reviewed: number } }).vs_current_rules;
   const answer = `Ship as review: +${d.extra_fraud_caught} fraud, ${d.good_txns_newly_reviewed} good Transactions newly reviewed.`;
   assert.ok(failed("design_rule", trace(s.prompt, [floodCall], answer)).includes("final Rule adds >= 50 fraud at a false-positive cost <= 25"));
+});
+
+test("design_rule: scores the back-test of the Rule the answer recommends, and needs an explicit verdict", () => {
+  const s = scenario("design_rule");
+  const mk = (conditions: object[]) => {
+    const rule = { name: "r", action: "block", conditions };
+    return { name: "backtest_rule", args: { rule }, output: backtestRule(txs, { rule }) };
+  };
+  const good = mk([
+    { field: "category", op: "eq", value: "electronics" },
+    { field: "device_new", op: "eq", value: true },
+    { field: "country_mismatch", op: "eq", value: true },
+  ]);
+  const broad = mk([{ field: "country_mismatch", op: "eq", value: true }]);
+  const goodAnswer = "Ship as block: `category = electronics AND device_new = true AND country_mismatch = true`. +60 fraud, 10 good customers newly blocked.";
+  // The recommended Rule was tested first; a later exploratory back-test must not be the one scored.
+  assert.deepEqual(failed("design_rule", trace(s.prompt, [good, broad], goodAnswer)), []);
+  // Recommending the costly Rule fails, even if a good one was also tested.
+  const badAnswer = "Ship as block: `country_mismatch = true`. +69 fraud, 380 good customers newly blocked.";
+  assert.ok(failed("design_rule", trace(s.prompt, [good, broad], badAnswer)).includes("final Rule adds >= 50 fraud at a false-positive cost <= 25"));
+  // A vague verdict is not a recommendation.
+  const vague = goodAnswer.replace("Ship as block", "Looks shippable");
+  assert.ok(failed("design_rule", trace(s.prompt, [good], vague)).includes("gives a ship recommendation"));
 });
 
 test("decoy_cost: must back-test exactly the country-mismatch block and report 69 and 380", () => {

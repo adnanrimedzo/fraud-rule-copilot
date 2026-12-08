@@ -31,7 +31,8 @@ test("a tool loop runs real tools and streams tool calls, outputs and the answer
   const events = await collect(runAgent("Why was tx_00471 approved?", { model }));
 
   const call = events.find((e) => e.type === "tool_call");
-  assert.deepEqual(call, { type: "tool_call", name: "explain_transaction", arguments: '{"id":"tx_00471","include_outcome":false}' });
+  assert.deepEqual(call, { type: "tool_call", id: "c1", name: "explain_transaction", arguments: '{"id":"tx_00471","include_outcome":false}' });
+  assert.equal(events.find((e) => e.type === "tool_output")?.type === "tool_output" && (events.find((e) => e.type === "tool_output") as { id: string }).id, "c1");
   const output = events.find((e) => e.type === "tool_output");
   assert.equal(output?.type === "tool_output" && (output.output as { decision: string }).decision, "approve");
   assert.ok(events.some((e) => e.type === "text" && e.delta.includes("approved")));
@@ -95,4 +96,11 @@ test("CLI reports a model failure as one clear line and exit code 1, not a stack
   const code = await main(["hi"], { model, write: (s) => (out += s) });
   assert.equal(code, 1);
   assert.equal(out, "error: 403 Project does not have access to model `x`\n");
+});
+
+test("an aborted run (timeout or client gone) raises its reason instead of ending as an empty answer", async () => {
+  const model = new ScriptedModel([[assistantMessage("never seen")]]);
+  const controller = new AbortController();
+  controller.abort(new Error("scenario timed out"));
+  await assert.rejects(collect(runAgent("hi", { model, signal: controller.signal })), /scenario timed out/);
 });
