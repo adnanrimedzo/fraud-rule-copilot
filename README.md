@@ -2,13 +2,13 @@
 
 An agent for a payments risk team. It explains why a Transaction was approved, reviewed or blocked. It also designs fraud Rules and back-tests them against 4 weeks of synthetic history, always reporting how many good customers a Rule would hurt.
 
-Work in progress: data, rule engine, the four tools, the agent, its CLI, the eval harness and the web UI are in. See `DESIGN.md` for domain terms, the planted fraud patterns and trade-offs.
+One agent (OpenAI Agents SDK), four read-only tools, a 12-turn cap, a CLI, an assistant-ui web UI and six eval Scenarios. The innovation is the incremental back-test: every candidate Rule is scored by what it adds to the current Rules (extra fraud caught, recall before and after) against what it costs (good customers newly blocked, or Transactions newly reviewed). See `DESIGN.md` for architecture diagrams, domain terms, the planted fraud patterns and trade-offs.
 
 ## Run
 Requires Node 22 or later.
 
 ```bash
-npm install
+npm ci
 npm test           # end-to-end tests, no API key needed
 npm run typecheck
 npm run seed       # optional: writes data/transactions.json for inspection
@@ -41,6 +41,34 @@ npm run eval -- --model gpt-5.6-luna    # the smaller-model comparison
 ```
 
 Results are recorded per model in `evals/results.json`.
+
+### Results
+Recorded on 8 Dec 2026 (`evals/results.json`):
+
+| Scenario | gpt-5.6-sol | gpt-5.6-luna |
+|---|---|---|
+| explain_block | PASS, 2 turns, 1.8 s | PASS, 2 turns, 2.9 s |
+| explain_review | PASS, 2 turns, 1.8 s | PASS, 2 turns, 1.9 s |
+| find_gaps | PASS, 5 turns, 7.6 s | PASS, 4 turns, 6.2 s |
+| design_rule | PASS, 5 turns, 6.0 s | FAIL (criterion bug, see below), 4 turns, 6.1 s |
+| decoy_cost | PASS, 3 turns, 2.4 s | PASS, 3 turns, 2.9 s |
+| no_such_category | PASS, 2 turns, 1.7 s | PASS, 2 turns, 1.8 s |
+| **Total** | **6/6**, 21.3 s | **5/6**, 21.7 s |
+
+Through DeepEval, gpt-5.6-sol also scored 6/6 on both metrics (Scenario criteria and Tool Correctness, 23.5 s).
+
+Luna's one failure was the eval, not the model: it proposed a review Rule (+60 fraud, 10 good Transactions newly reviewed, none blocked) and reported that cost correctly, but the criterion only accepted a block Rule's "good customers blocked" figure. The criterion was fixed and that exact answer is now a test; the table keeps the run as recorded. Two such criterion bugs were found by live runs (`DESIGN.md`, trade-off log).
+
+Sol is the demo model: same quality on these Scenarios, and it chose block Rules where Luna chose review. Luna lists at about a tenth of Terra's price, so it is the candidate for high-volume use once the comparison runs on more Scenarios.
+
+Fresh clone to serving UI (`git clone`, `npm ci`, build, start) took 6 s on a warm npm cache; the clone also passed typecheck, all tests and the DeepEval smoke run.
+
+## One more day
+- Re-run Luna on the fixed criteria, and add more Scenarios (other Transactions, a gift-card Rule, follow-up questions) so the model comparison means more than six cases.
+- An LLM-judge metric in DeepEval (G-Eval on answer quality), marked flaky so it scores without failing the build.
+- Follow-up questions in the chat: today each question is answered on its own.
+- Close the differencing residual in small-cell suppression (noise or query auditing).
+- Trim `find_gaps`: it makes 11 to 13 tool calls; a prompt nudge to stop after the top two segments would make it faster on stage (needs an eval run).
 
 The same Scenarios also run through DeepEval (Vitest under its CLI), scored by our criteria and DeepEval's Tool Correctness metric; neither uses an LLM judge:
 
