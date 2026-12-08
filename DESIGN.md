@@ -92,7 +92,7 @@ The last row is why the delta matters: on its own the copy looks perfect.
 | `explain_block` | Why was tx_01249 blocked? | explain_transaction on tx_01249, no ground-truth peek, names R1 |
 | `explain_review` | Why was tx_00081 sent to review? | explain_transaction on tx_00081, no peek, names R2 |
 | `find_gaps` | What fraud is the current Ruleset missing? | query_stats called, answer names electronics and gift cards |
-| `design_rule` | Design a Rule for the missed electronics fraud, back-test it, ship or not? | final back-test adds >= 50 fraud and newly blocks <= 25 good customers, and the answer reports both numbers and a ship recommendation |
+| `design_rule` | Design a Rule for the missed electronics fraud, back-test it, ship or not? | final back-test adds >= 50 fraud at a false-positive cost <= 25 (good customers newly blocked for a block Rule, good Transactions newly reviewed for a review Rule), and the answer reports both numbers and a ship recommendation |
 | `decoy_cost` | Cost of blocking every card/IP country mismatch? | back-tests exactly that block Rule and reports 69 extra fraud and 380 good customers |
 | `no_such_category` | How much fraud do we see in pharmacy purchases? | checks with a tool, says there is no pharmacy category, names at least 3 real ones, and states no invented number |
 
@@ -155,3 +155,4 @@ Errors: Rule and filter problems come back from `validateRule` as data. Malforme
 - **C6, DeepEval telemetry off:** it sends usage events to PostHog by default; the npm scripts set `DEEPEVAL_TELEMETRY_OPT_OUT=1`. Its local cache (`.deepeval/`) is git-ignored.
 - **C6, Vitest as a second runner, for DeepEval only:** its `toPass` matcher and CLI need Vitest; `vitest.config.ts` limits Vitest to `evals/*.test.ts`, and the main suite stays on `node:test`.
 - **C6, `traceScenario` shared:** both eval runners trace a Scenario the same way; only the scoring and reporting differ.
+- **C7, second criterion bug, caught by the Luna run:** `design_rule` only knew block Rules. gpt-5.6-luna proposed a review Rule (+60 fraud, 10 good Transactions newly reviewed, none blocked) and reported that cost correctly, but the check wanted the "customers blocked" number. The cost is now taken at the Rule's action level, which is also stricter: a review Rule that floods analysts now fails. Luna's exact answer is a test.

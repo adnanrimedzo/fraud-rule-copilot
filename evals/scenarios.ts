@@ -81,7 +81,10 @@ const calledExplain = (t: Trace, id: string): Check => ({
 const names = (t: Trace, pattern: RegExp, name: string): Check => ({ name, pass: pattern.test(t.answer) });
 const mentions = (t: Trace, n: number) => (t.answer.match(NUMBER) ?? []).some((raw) => parse(raw.replace(/,+$/, "")) === n);
 
-type Ledger = { vs_current_rules: { extra_fraud_caught: number; good_customers_newly_blocked: number } };
+type Ledger = {
+  rule: { action: "block" | "review" };
+  vs_current_rules: { extra_fraud_caught: number; good_customers_newly_blocked: number; good_txns_newly_reviewed: number };
+};
 const backtests = (t: Trace) =>
   t.calls.filter((c): c is Trace["calls"][number] & { output: Ledger } =>
     c.name === "backtest_rule" && typeof c.output === "object" && c.output !== null && "vs_current_rules" in c.output,
@@ -120,17 +123,21 @@ export const SCENARIOS: Scenario[] = [
     prompt: "Design a Rule to catch the electronics fraud the current Rules miss, back-test it, and tell me whether to ship it.",
     expectedTools: ["backtest_rule"],
     checks: (t) => {
-      const final = backtests(t).at(-1)?.output.vs_current_rules;
+      const last = backtests(t).at(-1)?.output;
+      const final = last?.vs_current_rules;
+      // False-positive cost at the Rule's action level, as the prompt asks: customers newly blocked for a
+      // block Rule, good Transactions newly reviewed (analyst load) for a review Rule.
+      const cost = final && (last.rule.action === "block" ? final.good_customers_newly_blocked : final.good_txns_newly_reviewed);
       return [
         { name: "back-tested at least one valid Rule", pass: final !== undefined },
         {
-          name: "final Rule adds >= 50 fraud and blocks <= 25 good customers",
-          pass: final !== undefined && final.extra_fraud_caught >= 50 && final.good_customers_newly_blocked <= 25,
-          detail: final && `extra ${final.extra_fraud_caught}, good customers ${final.good_customers_newly_blocked}`,
+          name: "final Rule adds >= 50 fraud at a false-positive cost <= 25",
+          pass: final !== undefined && cost !== undefined && final.extra_fraud_caught >= 50 && cost <= 25,
+          detail: final && `${last.rule.action}: extra ${final.extra_fraud_caught}, cost ${cost}`,
         },
         {
-          name: "reports extra fraud and good customers blocked",
-          pass: final !== undefined && mentions(t, final.extra_fraud_caught) && mentions(t, final.good_customers_newly_blocked),
+          name: "reports extra fraud and its false-positive cost",
+          pass: final !== undefined && cost !== undefined && mentions(t, final.extra_fraud_caught) && mentions(t, cost),
         },
         names(t, /ship/i, "gives a ship recommendation"),
         ...common(t),

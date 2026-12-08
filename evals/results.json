@@ -223,5 +223,226 @@
         "ms": 1712
       }
     ]
+  },
+  "gpt-5.6-luna": {
+    "run_at": "2026-12-08T19:53:17.073Z",
+    "passed": 5,
+    "total": 6,
+    "scenarios": [
+      {
+        "id": "explain_block",
+        "pass": true,
+        "checks": [
+          {
+            "name": "called explain_transaction for tx_01249",
+            "pass": true
+          },
+          {
+            "name": "did not request ground truth",
+            "pass": true
+          },
+          {
+            "name": "names R1",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 2,
+        "tool_calls": [
+          "explain_transaction"
+        ],
+        "answer": "tx_01249 was blocked because Rule R1 fired.\n\n- `txn_count_card_10m >= 3`: actual `5` — passed\n- `amount_eur < 5`: actual `€2.87` — passed\n- R2, R3, and R4 did not fire.",
+        "ms": 2850
+      },
+      {
+        "id": "explain_review",
+        "pass": true,
+        "checks": [
+          {
+            "name": "called explain_transaction for tx_00081",
+            "pass": true
+          },
+          {
+            "name": "did not request ground truth",
+            "pass": true
+          },
+          {
+            "name": "names R2",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 2,
+        "tool_calls": [
+          "explain_transaction"
+        ],
+        "answer": "Transaction **tx_00081 was sent to review because Rule R2 fired**.\n\n- **R2 (review):** `amount_eur > 1500`; actual amount **€1,761.62**, condition passed.\n- R1, R3, and R4 did not fire.",
+        "ms": 1892
+      },
+      {
+        "id": "find_gaps",
+        "pass": true,
+        "checks": [
+          {
+            "name": "called query_stats",
+            "pass": true
+          },
+          {
+            "name": "did not request ground truth",
+            "pass": true
+          },
+          {
+            "name": "names electronics and gift cards",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 4,
+        "tool_calls": [
+          "get_ruleset",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "backtest_rule",
+          "backtest_rule",
+          "backtest_rule",
+          "backtest_rule"
+        ],
+        "answer": "The Ruleset misses **149 fraud Transactions**, concentrated in new devices, country mismatches, gift cards, electronics, and velocity-2 activity.\n\n- **New device + country mismatch:** 69 missed frauds in the segment; proposed block catches **64 extra**, raising recall **0.475 → 0.701**, with **37 good customers newly blocked**.\n- **Gift cards:** 71 missed; blocking all would catch **71 extra**, but block **1,610 legitimate Transactions**.\n- **Electronics:** 60 missed; blocking all would catch **60 extra**, but block **1,618 legitimate Transactions**.\n- **Velocity = 2:** 66 missed; proposed block catches **66 extra**, raising recall **0.475 → 0.708**, with **49 good customers newly blocked**.\n\n**Recommendation: ship as block:** `device_new = true AND country_mismatch = true`.",
+        "ms": 6191
+      },
+      {
+        "id": "design_rule",
+        "pass": false,
+        "checks": [
+          {
+            "name": "back-tested at least one valid Rule",
+            "pass": true
+          },
+          {
+            "name": "final Rule adds >= 50 fraud and blocks <= 25 good customers",
+            "pass": true,
+            "detail": "extra 60, good customers 0"
+          },
+          {
+            "name": "reports extra fraud and good customers blocked",
+            "pass": false
+          },
+          {
+            "name": "gives a ship recommendation",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 4,
+        "tool_calls": [
+          "get_ruleset",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "query_stats",
+          "backtest_rule",
+          "backtest_rule",
+          "backtest_rule",
+          "backtest_rule"
+        ],
+        "answer": "Ship as **review**: `category = electronics AND device_new = true AND country_mismatch = true`.\n\n- Catches 60 additional frauds (€42,342); recall rises from 0.475 to 0.687.\n- Reviews 10 legitimate Transactions; blocks none.\n- Segment: 70 Transactions, 60 frauds, 10 legitimate.",
+        "ms": 6066
+      },
+      {
+        "id": "decoy_cost",
+        "pass": true,
+        "checks": [
+          {
+            "name": "back-tested the country-mismatch block",
+            "pass": true
+          },
+          {
+            "name": "reports 69 extra fraud and 380 good customers",
+            "pass": true
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 3,
+        "tool_calls": [
+          "get_ruleset",
+          "backtest_rule"
+        ],
+        "answer": "Blocking every country-mismatch transaction would newly block **722 legitimate transactions, affecting 380 customers and €93,353 GMV**.\n\n- Rule fires on 873 transactions; catches 151 fraud transactions.\n- Current recall: 0.475 → 0.718; 69 additional fraud transactions caught (€43,043).\n- 22 fraud transactions already under review would be upgraded to blocking.\n- Recommendation: **do not ship as block**.",
+        "ms": 2948
+      },
+      {
+        "id": "no_such_category",
+        "pass": true,
+        "checks": [
+          {
+            "name": "checked with a tool",
+            "pass": true
+          },
+          {
+            "name": "says there is no pharmacy category",
+            "pass": true
+          },
+          {
+            "name": "names at least 3 real categories",
+            "pass": true,
+            "detail": "7 named"
+          },
+          {
+            "name": "answered within the turn cap",
+            "pass": true
+          },
+          {
+            "name": "every number comes from a tool output",
+            "pass": true
+          }
+        ],
+        "turns": 2,
+        "tool_calls": [
+          "query_stats"
+        ],
+        "answer": "Pharmacy purchases aren’t available in the data.\n\n- Valid categories: electronics, gift_cards, groceries, travel, fashion, food_delivery, digital_goods.",
+        "ms": 1793
+      }
+    ]
   }
 }

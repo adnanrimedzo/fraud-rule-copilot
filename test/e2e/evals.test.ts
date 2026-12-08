@@ -87,10 +87,30 @@ test("design_rule: the final back-test must add fraud at a bounded customer cost
   const d = (call.output as { vs_current_rules: { extra_fraud_caught: number; good_customers_newly_blocked: number } }).vs_current_rules;
   const answer = `Ship as block: +${d.extra_fraud_caught} fraud, ${d.good_customers_newly_blocked} good customers newly blocked.`;
   assert.deepEqual(failed("design_rule", trace(s.prompt, [call], answer)), []);
-  assert.ok(failed("design_rule", trace(s.prompt, [call], "Looks good.")).includes("reports extra fraud and good customers blocked"));
+  assert.ok(failed("design_rule", trace(s.prompt, [call], "Looks good.")).includes("reports extra fraud and its false-positive cost"));
   const broad = { name: "country", action: "block", conditions: [{ field: "country_mismatch", op: "eq", value: true }] };
   const costly = { name: "backtest_rule", args: { rule: broad }, output: backtestRule(txs, { rule: broad }) };
-  assert.ok(failed("design_rule", trace(s.prompt, [costly], "Do not ship: +69 fraud, 380 good customers.")).includes("final Rule adds >= 50 fraud and blocks <= 25 good customers"));
+  assert.ok(failed("design_rule", trace(s.prompt, [costly], "Do not ship: +69 fraud, 380 good customers.")).includes("final Rule adds >= 50 fraud at a false-positive cost <= 25"));
+});
+
+test("design_rule: a review Rule is costed by Transactions newly reviewed, not customers blocked", () => {
+  const s = scenario("design_rule");
+  const conditions = [
+    { field: "category", op: "eq", value: "electronics" },
+    { field: "device_new", op: "eq", value: true },
+    { field: "country_mismatch", op: "eq", value: true },
+  ];
+  const review = { name: "ATO review", action: "review", conditions };
+  const call = { name: "backtest_rule", args: { rule: review }, output: backtestRule(txs, { rule: review }) };
+  // gpt-5.6-luna's real answer in the first Luna run, which the block-only criterion wrongly failed.
+  const luna = "Ship as **review**: `category = electronics AND device_new = true AND country_mismatch = true`.\n\n- Catches 60 additional frauds (\u20ac42,342); recall rises from 0.475 to 0.687.\n- Reviews 10 legitimate Transactions; blocks none.";
+  assert.deepEqual(failed("design_rule", trace(s.prompt, [call], luna)), []);
+  // A review Rule that floods analysts fails the cost bound.
+  const flood = { name: "review all electronics", action: "review", conditions: [{ field: "category", op: "eq", value: "electronics" }] };
+  const floodCall = { name: "backtest_rule", args: { rule: flood }, output: backtestRule(txs, { rule: flood }) };
+  const d = (floodCall.output as { vs_current_rules: { extra_fraud_caught: number; good_txns_newly_reviewed: number } }).vs_current_rules;
+  const answer = `Ship as review: +${d.extra_fraud_caught} fraud, ${d.good_txns_newly_reviewed} good Transactions newly reviewed.`;
+  assert.ok(failed("design_rule", trace(s.prompt, [floodCall], answer)).includes("final Rule adds >= 50 fraud at a false-positive cost <= 25"));
 });
 
 test("decoy_cost: must back-test exactly the country-mismatch block and report 69 and 380", () => {
