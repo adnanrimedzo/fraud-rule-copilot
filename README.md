@@ -21,7 +21,7 @@ Copy `.env.example` to `.env`, set `OPENAI_API_KEY` (the model IDs are pre-fille
 npm start          # builds the UI, then serves it on http://localhost:3000
 ```
 
-The five chips are the five eval Scenarios. Tool calls appear as collapsible cards; every back-test appears as a ledger card: extra fraud caught, recall before and after, and the good customers it would newly block.
+The five chips are five of the eval Scenarios; the sixth, "How much fraud do we see in pharmacy purchases?", is typed by hand and must get an honest "there is no pharmacy category". Tool calls appear as collapsible cards; every back-test appears as a ledger card: extra fraud caught, recall before and after, and the good customers it would newly block.
 
 ## CLI
 To ask the agent from a terminal, copy `.env.example` to `.env`, set `OPENAI_API_KEY` and `OPENAI_MODEL`, then:
@@ -33,7 +33,7 @@ npm run cli -- "Why was tx_00471 approved?"
 The CLI prints every tool call (`->`) and a short view of its output (`<-`), then the answer and the number of model turns.
 
 ## Evals
-Five Scenarios, one per UI chip, scored on what the agent did and said (see `DESIGN.md`). Each run costs API tokens.
+Six Scenarios, one per UI chip plus the pharmacy question, scored on what the agent did and said (see `DESIGN.md`). Each run costs API tokens.
 
 ```bash
 npm run eval                            # uses OPENAI_MODEL

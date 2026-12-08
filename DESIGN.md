@@ -41,6 +41,19 @@ Interactive: `docs/diagrams/architecture.html`. One SDK `Agent` (`src/agent.ts`)
 ### Web UI
 `src/server.ts` (plain `node:http`) serves the built UI from `web/dist` and `POST /api/chat`, which streams one `runAgent` run as server-sent events (`src/sse.ts`); a failed run arrives as an `error` event, so the chat shows it instead of hanging. The UI (`web/src/App.tsx`) is assistant-ui on React: `useLocalRuntime` with a `ChatModelAdapter` that reads that stream and turns events into message parts (`web/src/parts.ts`, tested without React). `makeAssistantToolUI` renders `backtest_rule` as the ledger card; other tool calls are collapsible cards. The chips are the eval Scenario prompts, imported from `evals/scenarios.ts`, so each chip has a measured result.
 
+### Graceful failures
+Every failure ends as a visible message in the chat, never a hang or a blank answer:
+
+| Failure | What the user sees | Covered by |
+|---|---|---|
+| A category, field or country that does not exist ("pharmacy") | The agent says so and lists what exists | `no_such_category` Scenario; `validateRule` tests |
+| An invalid candidate Rule | The ledger card shows "Invalid Rule" with the errors; the agent repairs the Rule once if it can | tools tests |
+| No answer within 12 turns | "Stopped at the 12-turn cap" with the tool results so far | agent and parts tests |
+| Model or API error (bad model id, 403, rate limit) | A red "Error: ..." box with the provider's message | server and parts tests; seen live with the 403 in C3 |
+| Server not running | A red "Error: cannot reach the copilot server" box | checked in the browser with the server stopped |
+
+The rehearsed failure for the demo is the pharmacy question: the honest "not supported" is the behaviour a risk team most needs to trust.
+
 ### One agent run
 ![Agent run](docs/diagrams/agent-run.png)
 
@@ -72,7 +85,7 @@ Interactive version: `docs/diagrams/backtest.html` (source `backtest.dataflow.js
 The last row is why the delta matters: on its own the copy looks perfect.
 
 ## Evals
-`evals/scenarios.ts` holds one Scenario per UI chip. Success criteria look only at the trace (tool calls, their arguments and outputs, the answer), never at the prompt or code, so they survive prompt and tool changes. `npm run eval` runs them against a real model and records results per model in `evals/results.json`, printing what changed since that model's previous run.
+`evals/scenarios.ts` holds one Scenario per UI chip, plus `no_such_category`, a request the data cannot answer. Success criteria look only at the trace (tool calls, their arguments and outputs, the answer), never at the prompt or code, so they survive prompt and tool changes. `npm run eval` runs them against a real model and records results per model in `evals/results.json`, printing what changed since that model's previous run.
 
 | Scenario | Prompt | Passes when |
 |---|---|---|
@@ -81,6 +94,7 @@ The last row is why the delta matters: on its own the copy looks perfect.
 | `find_gaps` | What fraud is the current Ruleset missing? | query_stats called, answer names electronics and gift cards |
 | `design_rule` | Design a Rule for the missed electronics fraud, back-test it, ship or not? | final back-test adds >= 50 fraud and newly blocks <= 25 good customers, and the answer reports both numbers and a ship recommendation |
 | `decoy_cost` | Cost of blocking every card/IP country mismatch? | back-tests exactly that block Rule and reports 69 extra fraud and 380 good customers |
+| `no_such_category` | How much fraud do we see in pharmacy purchases? | checks with a tool, says there is no pharmacy category, names at least 3 real ones, and states no invented number |
 
 Every Scenario also requires an answer within the turn cap and that every number in it comes from a tool output: the value, its percentage, or the sum or difference of two sibling fields (a recall change), rounded to the decimals written. Integers up to 12 are exempt. A free test checks each Scenario passes on a correct trace built from the real tools and fails on a wrong one.
 
@@ -124,3 +138,4 @@ Errors: Rule and filter problems come back from `validateRule` as data. Malforme
 - **C5, each question is answered on its own:** the server passes only the latest message to the agent. Chips are independent questions, and this keeps every run inside the measured eval behaviour. Cost: no follow-up questions that rely on earlier answers.
 - **C5, a 774 KB bundle (231 KB gzipped):** served locally for the demo, so no code splitting.
 - **C5, lockfile regenerated from scratch:** installing the UI packages left npm's lockfile without `@opentelemetry/api`, a required dependency of the SDK's optional MCP client, and every test that imported the SDK failed. A clean `npm install` restored it with the same top-level versions; C7's fresh-clone test covers this.
+- **C6, server-down errors shown in the chat:** the UI adapter turns a failed fetch into the same red error box as an agent error instead of throwing to assistant-ui, so the user always sees what happened. A user-pressed stop still aborts normally.

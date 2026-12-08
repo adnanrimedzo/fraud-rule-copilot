@@ -16,7 +16,7 @@ import { parseSSE } from "../../src/sse.ts";
 import { applyEvent, type Part } from "./parts.ts";
 
 // Each chip is exactly an eval Scenario prompt, so every chip has a measured pass/fail.
-const CHIPS = SCENARIOS.map((s) => ({ label: s.chip, prompt: s.prompt }));
+const CHIPS = SCENARIOS.flatMap((s) => (s.chip ? [{ label: s.chip, prompt: s.prompt }] : []));
 
 const adapter: ChatModelAdapter = {
   async *run({ messages, abortSignal }) {
@@ -24,22 +24,30 @@ const adapter: ChatModelAdapter = {
     const prompt = (messages.at(-1)?.content ?? [])
       .map((p) => (p.type === "text" ? p.text : ""))
       .join("\n");
-    const res = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt }),
-      signal: abortSignal,
-    });
-    if (!res.ok || !res.body) throw new Error(`server error ${res.status}: ${await res.text()}`);
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "";
     let parts: Part[] = [];
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const { events, rest } = parseSSE(buffer + value);
-      buffer = rest;
-      parts = events.reduce(applyEvent, parts);
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt }),
+        signal: abortSignal,
+      });
+      if (!res.ok || !res.body) throw new Error(`server error ${res.status}: ${await res.text()}`);
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const { events, rest } = parseSSE(buffer + value);
+        buffer = rest;
+        parts = events.reduce(applyEvent, parts);
+        yield { content: parts as unknown as ThreadAssistantMessagePart[] };
+      }
+    } catch (error) {
+      if (abortSignal.aborted) throw error; // the user pressed stop
+      // Server down or network failure: show it in the chat, like an agent error.
+      const message = error instanceof Error ? error.message : String(error);
+      parts = applyEvent(parts, { type: "error", message: `cannot reach the copilot server (${message})` });
       yield { content: parts as unknown as ThreadAssistantMessagePart[] };
     }
   },
@@ -143,6 +151,7 @@ const AssistantMessage = () => (
   <MessagePrimitive.Root className="msg assistant">
     <MessagePrimitive.Parts>
       {({ part }) => {
+        if (part.type === "text" && part.text.startsWith("Error: ")) return <div className="error">{part.text}</div>;
         if (part.type === "text") return <Markdown text={part.text} />;
         if (part.type === "tool-call") return part.toolUI ?? <ToolCard {...part} />;
         return null;

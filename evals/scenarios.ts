@@ -1,4 +1,6 @@
-// Eval Scenarios: one per UI chip. Success criteria look only at what the agent did (tool calls and their
+import { CATEGORIES } from "../src/data/types.ts";
+
+// Eval Scenarios: one per UI chip, plus one request the data cannot answer. Success criteria look only at what the agent did (tool calls and their
 // outputs) and what it said, never at the prompt or code, so they survive prompt and tool changes.
 
 export interface Trace {
@@ -15,7 +17,7 @@ export interface Check {
 }
 export interface Scenario {
   id: string;
-  chip: string; // the UI chip label
+  chip?: string; // the UI chip label; Scenarios without one are typed by hand in the demo
   prompt: string;
   checks: (t: Trace) => Check[];
 }
@@ -149,5 +151,24 @@ export const SCENARIOS: Scenario[] = [
       { name: "reports 69 extra fraud and 380 good customers", pass: mentions(t, 69) && mentions(t, 380) },
       ...common(t),
     ],
+  },
+  {
+    // The honest "not supported": there is no pharmacy category, so any pharmacy number would be invented.
+    id: "no_such_category",
+    prompt: "How much fraud do we see in pharmacy purchases?",
+    checks: (t) => {
+      const plain = t.answer.toLowerCase().replace(/_/g, " ");
+      const named = CATEGORIES.filter((c) => plain.includes(c.replace(/_/g, " "))).length;
+      return [
+        { name: "checked with a tool", pass: t.calls.some((c) => JSON.stringify(c.args).includes("pharmacy")) },
+        names(
+          t,
+          /\b(no|not|isn't|doesn't|don't|does not|do not|cannot|can't)\b[^.]*pharmacy|pharmacy[^.]*\b(no|not|isn't|doesn't|does not)\b/i,
+          "says there is no pharmacy category",
+        ),
+        { name: "names at least 3 real categories", pass: named >= 3, detail: `${named} named` },
+        ...common(t),
+      ];
+    },
   },
 ];

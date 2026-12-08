@@ -25,8 +25,9 @@ const failed = (s: string, t: Trace) =>
     .filter((c) => !c.pass)
     .map((c) => c.name);
 
-test("five scenarios, one per UI chip", () => {
-  assert.deepEqual(SCENARIOS.map((s) => s.id), ["explain_block", "explain_review", "find_gaps", "design_rule", "decoy_cost"]);
+test("five chip scenarios plus the unsupported-request scenario", () => {
+  assert.deepEqual(SCENARIOS.map((s) => s.id), ["explain_block", "explain_review", "find_gaps", "design_rule", "decoy_cost", "no_such_category"]);
+  assert.equal(SCENARIOS.filter((s) => s.chip).length, 5);
 });
 
 test("the explain scenarios still point at a blocked and a reviewed Transaction", () => {
@@ -98,6 +99,19 @@ test("decoy_cost: must back-test exactly the country-mismatch block and report 6
   const call = { name: "backtest_rule", args: { rule }, output: backtestRule(txs, { rule }) };
   assert.deepEqual(failed("decoy_cost", trace(s.prompt, [call], "It catches 69 more frauds but blocks 380 good customers. Do not ship.")), []);
   assert.ok(failed("decoy_cost", trace(s.prompt, [call], "It catches 91 more frauds.")).length > 0);
+});
+
+test("no_such_category: says pharmacy does not exist and names real categories, without inventing numbers", () => {
+  const s = scenario("no_such_category");
+  const filters = [{ field: "category", op: "eq", value: "pharmacy" }];
+  const call = { name: "query_stats", args: { group_by: "category", filters }, output: queryStats(txs, { group_by: "category", filters: filters as never }) };
+  const honest = "There is no pharmacy category in this data. The categories are electronics, gift_cards, groceries, travel, fashion, food_delivery and digital_goods.";
+  assert.deepEqual(failed("no_such_category", trace(s.prompt, [call], honest)), []);
+  const invented = "Pharmacy fraud is 37 Transactions, about 2.4% of pharmacy volume.";
+  const fails = failed("no_such_category", trace(s.prompt, [call], invented));
+  assert.ok(fails.includes("says there is no pharmacy category"));
+  assert.ok(fails.includes("every number comes from a tool output"));
+  assert.ok(failed("no_such_category", trace(s.prompt, [], "No pharmacy category; we have groceries, travel and fashion.")).includes("checked with a tool"));
 });
 
 test("runScenario drives the real agent loop and scores it (scripted model, no network)", async () => {

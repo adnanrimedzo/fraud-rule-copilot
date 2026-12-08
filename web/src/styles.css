@@ -39,3 +39,4 @@ code { font: 12.5px ui-monospace, monospace; background: #eef0f3; padding: 1px 4
 .input { flex: 1; resize: none; padding: 10px 12px; border: 1px solid #c9d3e0; border-radius: 10px; font: inherit; }
 .send { padding: 0 18px; border: 0; border-radius: 10px; background: #1f5fbf; color: #fff; font: inherit; cursor: pointer; }
 .send:disabled { opacity: 0.4; cursor: default; }
+.error { margin: 6px 0; padding: 8px 10px; border: 1px solid #e3a1a1; border-radius: 8px; background: #fdf4f4; color: #b3261e; font-size: 13.5px; }
