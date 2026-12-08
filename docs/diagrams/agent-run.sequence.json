@@ -1,0 +1,192 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "One agent run (back-test a Rule)",
+    "viewBox": [
+      1080,
+      640
+    ],
+    "quality_profile": "showcase",
+    "column_fit": "spread"
+  },
+  "participants": [
+    {
+      "id": "analyst",
+      "type": "external",
+      "label": "Analyst",
+      "sublabel": "CLI or UI"
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Agent",
+      "sublabel": "SDK run loop"
+    },
+    {
+      "id": "model",
+      "type": "cloud",
+      "label": "Model",
+      "sublabel": "Responses API"
+    },
+    {
+      "id": "tools",
+      "type": "backend",
+      "label": "Tools",
+      "sublabel": "read-only"
+    }
+  ],
+  "segments": [
+    {
+      "from": 145,
+      "to": 195,
+      "label": "Ask"
+    },
+    {
+      "from": 205,
+      "to": 470,
+      "label": "Turns 1..n (cap 12)"
+    },
+    {
+      "from": 480,
+      "to": 557,
+      "label": "Answer"
+    }
+  ],
+  "messages": [
+    {
+      "id": "ask",
+      "from": "analyst",
+      "to": "agent",
+      "y": 170,
+      "label": "prompt",
+      "variant": "emphasis"
+    },
+    {
+      "id": "turn1",
+      "from": "agent",
+      "to": "model",
+      "y": 235,
+      "label": "instructions + tools",
+      "variant": "default"
+    },
+    {
+      "id": "call1",
+      "from": "model",
+      "to": "agent",
+      "y": 265,
+      "label": "call query_stats",
+      "variant": "return"
+    },
+    {
+      "id": "exec1",
+      "from": "agent",
+      "to": "tools",
+      "y": 295,
+      "label": "query_stats",
+      "variant": "emphasis"
+    },
+    {
+      "id": "out1",
+      "from": "tools",
+      "to": "agent",
+      "y": 325,
+      "label": "missed fraud by group",
+      "variant": "return"
+    },
+    {
+      "id": "turn2",
+      "from": "agent",
+      "to": "model",
+      "y": 355,
+      "label": "tool output",
+      "variant": "default"
+    },
+    {
+      "id": "call2",
+      "from": "model",
+      "to": "agent",
+      "y": 385,
+      "label": "call backtest_rule",
+      "variant": "return"
+    },
+    {
+      "id": "exec2",
+      "from": "agent",
+      "to": "tools",
+      "y": 415,
+      "label": "backtest_rule",
+      "variant": "emphasis"
+    },
+    {
+      "id": "out2",
+      "from": "tools",
+      "to": "agent",
+      "y": 445,
+      "label": "delta ledger",
+      "variant": "return"
+    },
+    {
+      "id": "final",
+      "from": "model",
+      "to": "agent",
+      "y": 510,
+      "label": "answer, no tool call",
+      "variant": "return"
+    },
+    {
+      "id": "stream",
+      "from": "agent",
+      "to": "analyst",
+      "y": 545,
+      "label": "tool events + answer",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "agent",
+      "from": 165,
+      "to": 552,
+      "type": "backend"
+    },
+    {
+      "participant": "model",
+      "from": 230,
+      "to": 515,
+      "type": "cloud"
+    },
+    {
+      "participant": "tools",
+      "from": 290,
+      "to": 450,
+      "type": "backend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Each turn",
+      "items": [
+        "The model either calls tools or answers",
+        "Tools run locally; their output goes back to the model"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Stopping rule",
+      "items": [
+        "Answer when able, after at most 3 back-tests, or on an unfixable error",
+        "maxTurns 12 is the hard stop, shown to the user"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Shown to the analyst",
+      "items": [
+        "Every tool call and output, streamed",
+        "Numbers only from tool outputs"
+      ]
+    }
+  ]
+}

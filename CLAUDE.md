@@ -32,7 +32,7 @@ Project: fresh clone to working UI in < 3 min with only `OPENAI_API_KEY`; all fi
 ## What NOT to do
 - **Do not guess. If you are unsure about intent, scope, a domain term, a threshold, or whether something is in scope, stop and ask Adnan one precise question with your recommended default.** A wrong assumption costs more than a question.
 - Do not start a cycle, run `npm run eval` on a paid model, or change the system prompt without an explicit "go".
-- Do not add dependencies, frameworks (LangChain, Agents SDK), or new tools without asking and recording the reason in `DESIGN.md`.
+- The agent runs on the OpenAI Agents SDK (Adnan's decision, recorded in `DESIGN.md`). Do not add other dependencies, frameworks (LangChain, others), or new tools without asking and recording the reason in `DESIGN.md`.
 - Do not change `src/data/types.ts`, the rule DSL, or the seed data's planted patterns without asking; evals depend on them.
 - Do not write to production rules, add auth, persistence, deployment, multi-agent orchestration, or UI polish. Say "out of scope" and move on.
 - Do not fabricate results. Never claim a test or eval passed without pasting the command and its output. Never invent numbers for the README.
@@ -40,7 +40,7 @@ Project: fresh clone to working UI in < 3 min with only `OPENAI_API_KEY`; all fi
 - Do not catch and hide errors; errors are values returned to the model, exceptions are bugs to surface.
 - Do not put domain knowledge in the system prompt (keep it < 400 words) when it belongs in a tool description.
 - Do not refactor, rename, or "clean up" code outside the current slice.
-- Do not use `any` outside the OpenAI response adapter in `agent.ts`; no classes unless state demands it; no emojis in code or docs.
+- Do not use `any` (the SDK owns the OpenAI response adapter); no classes unless state demands it; no emojis in code or docs.
 - Do not chain cycles unattended or make a change that makes the demo riskier before the deadline; put it under "one more day" in the README instead.
 
 ## Tie-breakers

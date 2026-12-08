@@ -33,6 +33,16 @@ The decoy gives false positives a real cost: a naive `country_mismatch` Rule wou
 | R3 | gift cards over 150 EUR | review | Large gift card |
 | R4 | `country_mismatch` and `account_age_days < 7` | review | New account on a foreign IP |
 
+## Architecture
+![Architecture](docs/diagrams/architecture.png)
+
+Interactive: `docs/diagrams/architecture.html`. One SDK `Agent` (`src/agent.ts`) with instructions from `src/prompt.ts` and the four tools. `runAgent()` wraps the SDK's streamed `run()` and yields four event types: `tool_call`, `tool_output`, `text` and `done` (with the turn count and whether the cap stopped it). The CLI (`src/cli.ts`) prints them; the web UI in C5 will relay the same events over SSE.
+
+### One agent run
+![Agent run](docs/diagrams/agent-run.png)
+
+Interactive: `docs/diagrams/agent-run.html`. The system prompt (311 words) is the analyst's procedure: explain a Decision, or find gaps, propose, back-test and tighten. It ends with an explicit stopping rule: answer when able, after at most 3 back-tests, or on an unfixable tool error. `maxTurns: 12` is the hard stop; the SDK throws `MaxTurnsExceededError`, which `runAgent` turns into a visible "stopped at the 12-turn cap" answer. Every other error propagates; the CLI prints it as one line and exits 1.
+
 ## Tools
 Four read-only tools (`src/tools/core.ts` as pure functions, `src/tools/index.ts` as SDK `tool()` wrappers with zod schemas). Domain knowledge lives in their descriptions, not the system prompt.
 
@@ -63,7 +73,7 @@ The last row is why the delta matters: on its own the copy looks perfect.
 2. Compact tool outputs: every tool returns aggregates or one Transaction. Rule names are cut to 80 characters and `in` lists may not repeat values, so echoed inputs stay small. A self-contained test calls every tool, every grouping and worst-case inputs (a 5,000-character name), and asserts each output is at most 2,048 bytes (largest measured: 1,768).
 3. Ground truth gated: `is_fraud` and `planted_pattern` are not Condition fields (`FIELD_TYPES`), so a Rule can never test them. `is_fraud` reaches the model only through `explain_transaction(include_outcome=true)` or aggregates (`query_stats`, `backtest_rule`; Adnan's decision in C2). `planted_pattern` never reaches the model, not even with `include_outcome=true`: it is the literal answer, kept for tests and evals only. Aggregates over fewer than 10 Transactions are suppressed, so a narrow filter or Rule cannot reveal one Transaction's label (without this, filtering on tx_00014's amount and hour returned `n: 1, fraud: 1`). Tests check that no tool output contains `is_fraud` unless asked, none contains `planted_pattern` or a pattern name, and tiny cells are suppressed.
 4. `validateRule` returns `{ ok: false, errors }` instead of throwing, for any input (prototype keys like `"constructor"` included). Errors name the valid fields, ops, categories or countries so the model can repair its Rule: "pharmacy" fails with the list of real categories, "ZZ" with the list of countries in the data. A valid Rule is rebuilt from its checked parts with id `candidate`, so it can never be confused with a live Rule in a back-test.
-5. Turn cap: C3.
+5. Turn cap: `run(..., { maxTurns: 12 })`. A test scripts a model that never stops calling tools and checks the run ends after exactly 12 model calls with a visible message. The prompt's stopping rule is checked by a test too.
 
 Errors: Rule and filter problems come back from `validateRule` as data. Malformed arguments are caught by the SDK's zod check and returned through a custom `errorFunction` as "invalid arguments: ..." (the SDK redacts the zod details by default, so the message says what to check). Any other exception inside a tool is a bug: the `errorFunction` rethrows it instead of hiding it behind a generic string, and a test checks that.
 
@@ -85,3 +95,8 @@ Errors: Rule and filter problems come back from `validateRule` as data. Malforme
 - **C2.1, `extra_fraud_caught` counts only fraud the current Rules approve:** the first version counted review-to-block upgrades too and reported +91 for the card/IP mismatch Rule while its own recall line implied +69. Upgrades are now reported separately, and a test pins extra fraud to the recall change.
 - **C2.1, small-cell suppression at 10 Transactions:** closes the single-row label leak found in review. Residual risk accepted: two queries that differ by one row (differencing) can still reveal a label; closing that needs noise or query auditing, out of scope for a demo.
 - **C2.1, fixed message for malformed arguments:** turning off the SDK's redaction would expose tool inputs in logs to get zod details. With strict schemas OpenAI models should not produce malformed arguments at all, so a fixed, actionable message is enough.
+- **C3, SDK `ScriptedModel` for agent tests instead of a hand-written fake:** the SDK ships one (`@openai/agents/testing`). Tests run the real run loop, real tools and real streaming with scripted model turns, for free and deterministically. Cost: none found; it also checks every scripted step was used.
+- **C3, the turn cap is an answer, not a crash:** `MaxTurnsExceededError` becomes a `done` event saying the run stopped at the cap, so the user still sees every tool result. All other errors propagate.
+- **C3, no temperature setting yet:** some current OpenAI models reject `temperature`. It will be set, if the chosen model allows it, once the model is fixed (plan Q2).
+- **C3, tracing on by default, off in tests:** SDK tracing sends run traces to the OpenAI dashboard, useful in the walkthrough (plan Q11). `npm test` sets `OPENAI_AGENTS_DISABLE_TRACING=1` so tests never touch the network.
+- **C3, `.env` loaded by Node (`--env-file-if-exists`), not a dotenv dependency.**

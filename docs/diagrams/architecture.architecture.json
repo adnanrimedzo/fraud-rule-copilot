@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Fraud-rule copilot: architecture",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "analyst",
+      "type": "external",
+      "label": "Risk analyst",
+      "sublabel": "asks in plain English",
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "CLI",
+      "sublabel": "npm run cli",
+      "pos": [
+        240,
+        300
+      ],
+      "size": [
+        130,
+        64
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Agent",
+      "sublabel": "Agents SDK run()",
+      "pos": [
+        440,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "maxTurns 12"
+    },
+    {
+      "id": "openai",
+      "type": "cloud",
+      "label": "OpenAI Responses API",
+      "sublabel": "OPENAI_MODEL",
+      "pos": [
+        440,
+        120
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "tools",
+      "type": "backend",
+      "label": "4 read-only tools",
+      "sublabel": "zod schemas",
+      "pos": [
+        660,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "<= 2 KB out"
+    },
+    {
+      "id": "guard",
+      "type": "security",
+      "label": "Guardrails",
+      "sublabel": "validateRule, n < 10 hidden",
+      "pos": [
+        660,
+        470
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Rule engine",
+      "sublabel": "CURRENT_RULES frozen",
+      "pos": [
+        880,
+        300
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "data",
+      "type": "database",
+      "label": "Synthetic history",
+      "sublabel": "seed 42, 19,994 rows",
+      "pos": [
+        880,
+        470
+      ],
+      "size": [
+        140,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "security-group",
+      "label": "read-only, no writes",
+      "wraps": [
+        "tools",
+        "guard",
+        "engine",
+        "data"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "ask",
+      "from": "analyst",
+      "to": "cli",
+      "label": "prompt",
+      "variant": "emphasis"
+    },
+    {
+      "id": "stream",
+      "from": "cli",
+      "to": "agent",
+      "label": "stream events",
+      "variant": "emphasis"
+    },
+    {
+      "id": "model",
+      "from": "agent",
+      "to": "openai",
+      "label": "model turns",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "calls",
+      "from": "agent",
+      "to": "tools",
+      "label": "tool calls",
+      "variant": "emphasis"
+    },
+    {
+      "id": "check",
+      "from": "tools",
+      "to": "guard",
+      "label": "every Rule",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "evaluate",
+      "from": "tools",
+      "to": "engine",
+      "label": "evaluate"
+    },
+    {
+      "id": "read",
+      "from": "engine",
+      "to": "data",
+      "label": "read",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        950,
+        417
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Agent",
+      "items": [
+        "One SDK Agent, instructions under 400 words",
+        "Hard cap of 12 model turns",
+        "Streams tool calls, outputs and text"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Tools",
+      "items": [
+        "get_ruleset, explain_transaction",
+        "query_stats, backtest_rule",
+        "Domain knowledge in descriptions"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Ground truth",
+      "items": [
+        "is_fraud only on request or in aggregates",
+        "planted_pattern never leaves the tools",
+        "Errors returned as data, bugs rethrown"
+      ]
+    }
+  ]
+}
